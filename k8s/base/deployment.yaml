@@ -1,0 +1,163 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tabi
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tabi
+  labels:
+    app: tabi
+  annotations:
+    # 状態をファイルとメモリに持つので 1 Pod で動かす
+    nuage.io/ignore-ha: "true"
+    keel.sh/policy: force
+    keel.sh/trigger: poll
+    keel.sh/pollSchedule: "@every 2m"
+    keel.sh/monitorContainers: "tabi"
+    keel.sh/matchTag: "true"
+spec:
+  replicas: 1
+  # 同じデータを 2 つの Pod が同時に書かないようにする
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tabi
+  template:
+    metadata:
+      labels:
+        app: tabi
+    spec:
+      serviceAccountName: tabi
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tabi
+          image: ghcr.io/k-wa-wa/tabi:latest
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: public
+              containerPort: 8080
+            - name: admin
+              containerPort: 8082
+          env:
+            - name: PORT
+              value: "8080"
+            - name: ADMIN_PORT
+              value: "8082"
+            - name: PUBLIC_URL
+              value: "https://dev-portal.wpcapp.net/tabi"
+            - name: DATA_DIR
+              value: "/data"
+            - name: LLM_BASE_URL
+              value: "http://litellm.litellm.svc.cluster.local:4000"
+            - name: LLM_TOKEN_FILE
+              value: "/var/run/spiffe-jwt/litellm.jwt"
+            # nuage-cluster の manifests/apps/litellm/base/config.yaml にある名前と揃える
+            - name: AGENT_MODELS
+              value: "tabi/gemini,tabi/sakura"
+            - name: SEARXNG_URL
+              value: "http://searxng.searxng.svc.cluster.local:8080"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            - name: spiffe-jwt
+              mountPath: /var/run/spiffe-jwt
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: public
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: public
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            # 投稿を処理するあいだ Claude Agent SDK のプロセスが加わる。ルームが違えば同時に動く
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.12.4
+          args:
+            - -config
+            - /etc/spiffe-helper/helper.conf
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: helper-health
+              containerPort: 8081
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: helper-health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          # トークンを取れない間も画面は見せたいので、readiness はプロセスの生存だけを見る。
+          # トークンが無いことは、投稿への返答のエラーとして表れる
+          readinessProbe:
+            httpGet:
+              path: /live
+              port: helper-health
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: spiffe-jwt
+              mountPath: /var/run/spiffe-jwt
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: tabi-data
+        - name: tmp
+          emptyDir: {}
+        - name: spiffe-helper-config
+          configMap:
+            name: spiffe-helper
+        - name: spiffe-jwt
+          emptyDir:
+            medium: Memory
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true

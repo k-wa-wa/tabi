@@ -1,0 +1,51 @@
+# admin 画面。*.wpcapp.net は LAN 側の VIP を指すので、LAN と Tailscale からだけ届く。
+# Cloudflare Tunnel には載せない。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tabi-admin
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-cloudflare-prod"
+spec:
+  ingressClassName: cilium
+  tls:
+    - hosts:
+        - tabi-admin.wpcapp.net
+      secretName: tabi-admin-tls
+  rules:
+    - host: tabi-admin.wpcapp.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: tabi-admin
+                port:
+                  number: 80
+---
+# 一般画面を LAN の中からも同じ URL で開けるようにする。
+# LAN の DNS (LB の CoreDNS) は *.wpcapp.net をすべて LAN 側の VIP で答えるため、Cloudflare を通らずここに来る。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tabi-public-lan
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-cloudflare-prod"
+spec:
+  ingressClassName: cilium
+  tls:
+    - hosts:
+        - dev-portal.wpcapp.net
+      secretName: tabi-public-lan-tls
+  rules:
+    - host: dev-portal.wpcapp.net
+      http:
+        paths:
+          - path: /tabi
+            pathType: Prefix
+            backend:
+              service:
+                name: tabi
+                port:
+                  number: 80

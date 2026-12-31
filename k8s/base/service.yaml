@@ -1,0 +1,31 @@
+# 一般画面。nuage-honeytrap の cloudflared から届く。
+apiVersion: v1
+kind: Service
+metadata:
+  name: tabi
+  labels:
+    app: tabi
+spec:
+  type: ClusterIP
+  selector:
+    app: tabi
+  ports:
+    - name: http
+      port: 80
+      targetPort: public
+---
+# admin 画面。Ingress (LAN・Tailscale) からだけ届く。
+apiVersion: v1
+kind: Service
+metadata:
+  name: tabi-admin
+  labels:
+    app: tabi
+spec:
+  type: ClusterIP
+  selector:
+    app: tabi
+  ports:
+    - name: http
+      port: 80
+      targetPort: admin
