@@ -25,6 +25,8 @@ const ASSETS: Record<string, [string, string]> = {
 
 /** 受信の遅い端末のために溜めるイベントの上限。超えたら切り、つなぎ直しで最新の状態を送る。 */
 const MAX_QUEUE = 200;
+/** 1 ルームで同時に開ける画面の数。 */
+const MAX_WATCHERS = 100;
 
 async function limited(c: Context, f: () => Promise<Response>): Promise<Response> {
   try {
@@ -121,16 +123,23 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     const m = member(c);
     if (!m) return outsider(c);
     const { room, name } = m;
+    const sid = getCookie(c, COOKIE);
+    if (rooms.watchers(room.id) >= MAX_WATCHERS) return c.json({ error: "開いている画面が多すぎます" }, 429);
     return streamSSE(c, async (stream) => {
       const queue: RoomEvent[] = [];
       let wake = () => {};
-      const off = rooms.subscribe(room.id, (e) => { enqueue(queue, e); wake(); });
+      const off = rooms.subscribe(room.id, (e) => {
+        enqueue(queue, e);
+        if (queue.length > MAX_QUEUE) { off(); queue.length = 0; stream.abort(); }
+        wake();
+      });
       stream.onAbort(() => { off(); wake(); });
       try {
         await stream.writeSSE({
           data: JSON.stringify({ type: "state", me: name, name: room.name, members: room.members, items: room.items, files: await rooms.files(room.id) }),
         });
-        while (!stream.aborted && queue.length <= MAX_QUEUE) {
+        // 開いたままでも、参加の期限が切れたら止める。
+        while (!stream.aborted && sessions.get(sid)[room.id]) {
           const e = queue.shift();
           if (e) { await stream.writeSSE({ data: JSON.stringify(e) }); continue; }
           let timer: NodeJS.Timeout | undefined;

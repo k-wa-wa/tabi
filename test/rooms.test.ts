@@ -200,3 +200,33 @@ test("溜まった途中経過は最新だけが残る", () => {
   enqueue(q, { type: "progress", id: "2", text: "別" });
   assert.deepEqual(q.map((e) => (e.type === "progress" ? e.activity ?? e.text : "")), ["検索", "あい", "別"]);
 });
+
+test("受信の止まった端末は切り、接続数にも上限がある", async () => {
+  const { pub, ticket, id, rooms } = await hosted();
+  const { cookie } = await pub("/api/join", { ticket, passphrase: "chura海", name: "A" });
+  const offs = Array.from({ length: 100 }, () => rooms.subscribe(id, () => {}));
+  assert.equal((await pub(`/api/rooms/${id}/events`, undefined, cookie)).status, 429);
+  for (const off of offs) off();
+  assert.equal(rooms.watchers(id), 0);
+});
+
+test("画面を開いている間は更新が届き、参加の期限が切れたら止まる", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "tabi-"));
+  const rooms = new Rooms(dataDir, async () => "返答");
+  await rooms.load();
+  const room = await rooms.create("x", "abcd");
+  await rooms.join(room, "A");
+  let live = true;
+  const sessions = { get: () => (live ? { [room.id]: "A" } : {}) } as unknown as Sessions;
+  const app = createPublicApp({ publicUrl: "https://x.example/tabi", basePath: "/tabi" } as Config, rooms, sessions);
+  const res = await app.request(`/tabi/api/rooms/${room.id}/events`);
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  assert.match((await reader.read()).value!, /"type":"state"/);
+  await rooms.join(room, "B");
+  let got = "";
+  while (!got.includes('"members":["A","B"]')) got += (await reader.read()).value;
+  live = false;
+  await rooms.join(room, "C");
+  while (!(await reader.read()).done);
+  assert.equal(rooms.watchers(room.id), 0);
+});

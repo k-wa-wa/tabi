@@ -143,16 +143,16 @@ export class Rooms {
     if (jpeg) {
       item.image = `images/${item.id}.jpg`;
     }
-    // 書き込みを待つ間に届いた投稿も数えられるよう、先に並べる。
-    room.items.push(item);
     try {
       if (jpeg && item.image) {
         await mkdir(join(this.#dir, room.id, "images"), { recursive: true });
         await writeFile(join(this.#dir, room.id, item.image), jpeg);
       }
+      // 画像を書き終えてから並べる。先に並べると、別の保存で画像の無い投稿が残りうる。
+      room.items.push(item);
       await this.#save(room);
     } catch (e) {
-      room.items.splice(room.items.indexOf(item), 1);
+      room.items = room.items.filter((i) => i !== item);
       if (item.image) await rm(join(this.#dir, room.id, item.image), { force: true });
       throw e;
     }
@@ -186,6 +186,7 @@ export class Rooms {
     room.runs.push(now);
   }
 
+  watchers = (id: string): number => this.#listeners.get(id)?.size ?? 0;
   subscribe(id: string, fn: (e: RoomEvent) => void): () => void {
     const set = this.#listeners.get(id) ?? new Set();
     this.#listeners.set(id, set.add(fn));

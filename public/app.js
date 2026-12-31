@@ -152,18 +152,20 @@ function roomPage(id) {
       file.value = "";
       if (!f) return;
       err.hidden = true;
+      lock(true);
       try { attach(await toJpeg(f)); } catch { err.textContent = "この画像は読み込めませんでした"; err.hidden = false; }
+      lock(false);
     });
     const fit = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight + 2}px`; };
     input.addEventListener("input", fit);
     const pick = h("button", { type: "button", className: "icon-btn", "aria-label": "画像を付ける", html: ICON.image, onclick: () => file.click() });
+    // 送信中や画像の変換中に入力を変えられると、成功時に一緒に消してしまう。
+    const lock = (on) => { btn.disabled = pick.disabled = on; input.readOnly = on; preview.inert = on; };
     const f = h("form", {
       className: "composer",
       onsubmit: async (e) => {
         e.preventDefault();
         if ((!input.value.trim() && !image) || btn.disabled) return;
-        // 送信中に書き足した分を、成功時に一緒に消してしまわないようにする。
-        const lock = (on) => { btn.disabled = pick.disabled = on; input.readOnly = on; preview.inert = on; };
         lock(true);
         err.hidden = true;
         try {
