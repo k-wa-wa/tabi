@@ -42,14 +42,14 @@ async function setup() {
     const res = await app.request(base + path, body === undefined ? { headers: { cookie } } :
       { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
     const type = res.headers.get("content-type") ?? "";
-    return { status: res.status, type, cookie: res.headers.get("set-cookie")?.split(";")[0] ?? cookie, json: type.includes("json") ? await res.json() as any : null };
+    return { res, status: res.status, type, cookie: res.headers.get("set-cookie")?.split(";")[0] ?? cookie, json: type.includes("json") ? await res.json() as any : null };
   };
   const sessions = new Sessions(dataDir);
   return {
     dataDir, rooms, sessions, maxActive: () => maxActive,
     pub: caller(createPublicApp(cfg, rooms, sessions), "/tabi"),
     root: caller(createPublicApp(cfg, rooms, new Sessions(dataDir)), ""),
-    adm: caller(createAdminApp(cfg, rooms, new Admin(dataDir)), ""),
+    adm: caller(createAdminApp(cfg, rooms, sessions, new Admin(dataDir)), ""),
   };
 }
 
@@ -145,6 +145,7 @@ const settle = async (room: Room) => {
 test("失敗した回の書きかけは残らず、成功した写しだけが記録になる", async () => {
   const { rooms, dataDir } = await setup();
   const room = await rooms.create("x", "abcd");
+  await rooms.join(room, "A");
   const jpeg = Buffer.from("ffd8ff", "hex");
   // status は写しを消す前に変わる。消した後に出る files の通知を 3 件分待つ。
   let left = 3;
@@ -161,6 +162,7 @@ test("失敗した回の書きかけは残らず、成功した写しだけが�
 test("入れ替えや作成の途中で落ちても、次の起動で記録が戻る", async () => {
   const { rooms, dataDir } = await setup();
   const room = await rooms.create("x", "abcd");
+  await rooms.join(room, "A");
   await rooms.add(room, "A", "a");
   await settle(room);
   await new Promise((r) => setTimeout(r, 50));
@@ -178,6 +180,7 @@ test("入れ替えや作成の途中で落ちても、次の起動で記録が�
 test("1 日の上限は、同時の画像投稿でも再実行でも超えない", async () => {
   const { rooms } = await setup();
   const room = await rooms.create("x", "abcd");
+  await rooms.join(room, "A");
   room.runs = Array.from({ length: 198 }, () => Date.now());
   const jpeg = Buffer.from("ffd8ff", "hex");
   const got = await Promise.allSettled([1, 2, 3, 4].map(() => rooms.add(room, "A", "失敗して", jpeg)));
@@ -223,6 +226,30 @@ test("開くたびにログインの期限が延び、次の旅行では前の�
   assert.deepEqual((await pub("/api/ticket", { ticket: token }, cookie)).json, { joined: null, name: "花子" });
 });
 
+test("外した参加者は投稿できず、溜めた投稿も処理されず、前の QR では戻れない", async () => {
+  const { pub, adm, host, id, ticket, rooms } = await hosted();
+  const a = (await pub("/api/join", { ticket, passphrase: "chura海", name: "A" })).cookie;
+  const b = (await pub("/api/join", { ticket, passphrase: "chura海", name: "B" })).cookie;
+  for (const text of ["1", "2", "3"]) await pub(`/api/rooms/${id}/items`, { text }, b);
+  const events = await pub(`/api/rooms/${id}/events`, undefined, b);
+  assert.equal((await adm(`/api/rooms/${id}/remove`, { name: "B" })).status, 401);
+  assert.equal((await adm(`/api/rooms/${id}/remove`, { name: "B" }, host)).status, 200);
+  await events.res.text(); // 開いていた画面も切れる。切れなければここで止まる。
+  assert.equal((await pub(`/api/rooms/${id}/items`, { text: "x" }, b)).status, 403);
+  assert.equal((await pub(`/api/rooms/${id}/items`, { text: "残った人" }, a)).status, 200);
+  assert.equal((await pub("/api/join", { ticket, passphrase: "chura海", name: "B" })).status, 410);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(rooms.get(id)!.items.slice(-2).map((i) => i.status), ["failed", "done"]);
+});
+
+test("大きな送信は、参加者の投稿だけが受け付ける", async () => {
+  const { pub, id, ticket } = await hosted();
+  const big = { ticket, text: "あ".repeat(20_000) };
+  for (const p of ["/api/ticket", "/api/join", `/api/rooms/${id}/items`]) assert.equal((await pub(p, big)).status, 413, p);
+  const { cookie } = await pub("/api/join", { ticket, passphrase: "chura海", name: "A" });
+  assert.equal((await pub(`/api/rooms/${id}/items`, big, cookie)).status, 200);
+});
+
 test("溜まった途中経過は最新だけが残る", () => {
   const q: RoomEvent[] = [];
   for (const e of [{ activity: "検索" }, { text: "あ" }, { text: "あい" }]) enqueue(q, { type: "progress", id: "1", ...e });
@@ -244,6 +271,7 @@ test("画面を開いている間は更新が届き、参加の期限が切れ�
   const rooms = new Rooms(dataDir, async () => "返答");
   await rooms.load();
   const room = await rooms.create("x", "abcd");
+  await rooms.join(room, "A");
   await rooms.join(room, "A");
   let live = true;
   const sessions = { get: () => (live ? { [room.id]: "A" } : {}) } as unknown as Sessions;

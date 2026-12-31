@@ -3,7 +3,7 @@ import { type FormEvent, Fragment, memo, useCallback, useEffect, useLayoutEffect
 import { api, BASE, type Item, message, type Progress, type RoomEvent, type State } from "./api";
 import { Failed } from "./Entry";
 import { Markdown } from "./Markdown";
-import { Alert, Avatar, Button, ChatDay, ChatRow, EmptyState, IconButton, LoadingState, Page, Spinner, TabBar, TextArea, useIsWide, useToast } from "./ui";
+import { Alert, Avatar, Button, Chat as ChatList, ChatDay, ChatRow, EmptyState, IconButton, LoadingState, Page, Spinner, TabBar, TextArea, useIsWide, useToast } from "@nuage/ui";
 
 type View = "chat" | "guide";
 const waiting = (i: Item) => i.status === "queued" || i.status === "running";
@@ -79,7 +79,7 @@ export function Room({ id }: { id: string }) {
     subtitle: <span className="members"><Users size={12} />{state.members.join("、")}</span>,
   };
   const tab = (key: View, label: string, icon: React.ReactNode) =>
-    ({ key, label, icon: fresh === key ? <span className="tab-new">{icon}</span> : icon, active: view === key, onSelect: () => show(key) });
+    ({ key, label, icon, dot: fresh === key, active: view === key, onSelect: () => show(key) });
   // 会話の末尾を見ていても、しおりを見ていても気づけるよう、上に固定する。
   const headerExtra = lost && <Alert tone="blocked">接続が切れました。つなぎ直しています…</Alert>;
   const chat = (extra: object) => <Chat key="chat" id={id} state={state} progress={progress} draft={draft} page={{ ...head, headerExtra, ...extra }} />;
@@ -88,7 +88,7 @@ export function Room({ id }: { id: string }) {
   return (
     <>
       {view === "chat" ? chat({}) : guide({ ...head, headerExtra })}
-      <TabBar className="nui-docked" items={[tab("chat", "チャット", <MessageCircle size={22} />), tab("guide", "しおり", <BookOpen size={22} />)]} />
+      <TabBar variant="docked" items={[tab("chat", "チャット", <MessageCircle size={20} />), tab("guide", "しおり", <BookOpen size={20} />)]} />
     </>
   );
 }
@@ -121,14 +121,14 @@ function Chat({ id, state, progress, page, draft }: { id: string; state: State; 
     <Page {...(page as PageProps)} scrollRef={scroll} onScroll={(e) => onScroll(e.currentTarget)}
       footer={<Composer id={id} draft={draft} onSent={() => { stick.current = true; }} />}>
       {any ? (
-        <div className="nui-chat" ref={list}>
+        <ChatList ref={list}>
           {state.items.map((i, n) => (
             <Fragment key={i.id}>
               {day(i.at) !== day(state.items[n - 1]?.at) && <ChatDay>{day(i.at)}</ChatDay>}
               <Message room={id} item={i} mine={i.author === state.me} members={state.members} progress={progress[i.id]} />
             </Fragment>
           ))}
-        </div>
+        </ChatList>
       ) : (
         <EmptyState><p className="empty-title">旅行のことを何でも送ってください</p><p>予約メール、写真、行きたい場所のリンク、質問。AI が調べて答え、しおりにまとめます。</p></EmptyState>
       )}
@@ -216,15 +216,15 @@ function Composer({ id, draft, onSent }: { id: string; draft: React.RefObject<Dr
       {image && (
         <div className="attached">
           <img src={`data:image/jpeg;base64,${image}`} alt="付けた画像" />
-          <IconButton label="画像を外す" icon={<X size={20} />} onClick={() => setImage(undefined)} />
+          <IconButton label="画像を外す" icon={<X size={18} />} onClick={() => setImage(undefined)} />
         </div>
       )}
       <div className="composer">
-        <IconButton label="画像を付ける" icon={<Image size={20} />} disabled={busy} onClick={() => file.current?.click()} />
+        <IconButton label="画像を付ける" icon={<Image size={18} />} disabled={busy} onClick={() => file.current?.click()} />
         <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
         <TextArea aria-label="チャットに送る" placeholder="予約、リンク、質問など" value={text} readOnly={busy} maxLength={50000} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit(); }} />
-        <IconButton type="submit" variant="filled" label="送る" icon={<Send size={18} />} loading={busy} disabled={!text.trim() && !image} />
+        <IconButton type="submit" variant="filled" label="送る" icon={<Send size={16} />} loading={busy} disabled={!text.trim() && !image} />
       </div>
     </form>
   );

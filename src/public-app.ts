@@ -37,7 +37,6 @@ export function enqueue(queue: RoomEvent[], e: RoomEvent): void {
 /** 参加者が使う画面。インターネットに公開されるので、ルームを作る操作はここに置かない。 */
 export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): Hono {
   const app = new Hono();
-  common(app, "room", Math.ceil(MAX_IMAGE * 1.4) + MAX_TEXT * 4);
   const secure = cfg.publicUrl.startsWith("https:");
 
   const mine = (c: Context) => sessions.get(getCookie(c, COOKIE));
@@ -46,8 +45,12 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
   const member = (c: Context): { room: Room; name: string } | null => {
     const room = rooms.get(c.req.param("id") ?? "");
     const name = room && mine(c)[room.id];
-    return room && name ? { room, name } : null;
+    return room && name && room.members.includes(name) ? { room, name } : null;
   };
+  common(app, "room", Math.ceil(MAX_IMAGE * 1.4) + MAX_TEXT * 4, (c) => {
+    const id = /\/api\/rooms\/([^/]+)\/items$/.exec(c.req.path)?.[1];
+    return !!id && !!mine(c)[id];
+  });
   const outsider = (c: Context) => c.json({ error: "このルームに入っていません" }, 403);
   const expired = (c: Context) => c.json({ error: "この QR コードは期限が切れています。ホストに新しいものをもらってください" }, 410);
 
@@ -134,8 +137,8 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
         await stream.writeSSE({
           data: JSON.stringify({ type: "state", me: name, name: room.name, members: room.members, items: room.items, files: await rooms.files(room.id) }),
         });
-        // 開いたままでも、参加の期限が切れたら止める。
-        while (!stream.aborted && sessions.get(sid)[room.id]) {
+        // 開いたままでも、参加の期限が切れたり外されたりしたら止める。
+        while (!stream.aborted && sessions.get(sid)[room.id] && room.members.includes(name)) {
           const e = queue.shift();
           if (e) { await stream.writeSSE({ data: JSON.stringify(e) }); continue; }
           let timer: NodeJS.Timeout | undefined;

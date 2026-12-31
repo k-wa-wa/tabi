@@ -2,7 +2,8 @@ import { createRoot } from "react-dom/client";
 import { BASE } from "./api";
 import { Home, Join } from "./Entry";
 import { Room } from "./Room";
-import { AppShell, ToastProvider } from "./ui";
+import { AppShell, ToastProvider } from "@nuage/ui";
+import "@nuage/ui/styles.css";
 import "./style.css";
 
 const [page, key] = location.pathname.slice(BASE.length + 1).split("/");

@@ -7,7 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 
 /** 一般画面と admin 画面に共通の守りと、静的ファイルの配信。 */
-export function common(app: Hono, screen: string, maxBody: number): void {
+export function common(app: Hono, screen: string, maxBody = 0, large?: (c: Context) => boolean): void {
   // 画像を外から読ませない。返答に仕込まれた画像 URL で旅行の内容が漏れるのを防ぐ。
   app.use(secureHeaders({
     contentSecurityPolicy: { defaultSrc: ["'self'"], imgSrc: ["'self'", "blob:", "data:"], baseUri: ["'none'"], frameAncestors: ["'none'"], formAction: ["'self'"] },
@@ -16,7 +16,10 @@ export function common(app: Hono, screen: string, maxBody: number): void {
     crossOriginOpenerPolicy: false,
     originAgentCluster: false,
   }));
-  app.use("/api/*", bodyLimit({ maxSize: maxBody, onError: (c) => c.json({ error: "大きすぎます" }, 413) }));
+  // 大きな送信は、参加者の投稿だけに許す。誰でも呼べる口で受けると、メモリを使い切らせることができる。
+  const limit = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => c.json({ error: "大きすぎます" }, 413) });
+  const small = limit(16 * 1024);
+  app.use("/api/*", (c, next) => (large?.(c) ? limit(maxBody)(c, next) : small(c, next)));
   app.onError((e, c) => {
     console.error(e);
     return c.json({ error: "サーバーでエラーが起きました" }, 500);

@@ -1,4 +1,4 @@
-import { Alert, Button, EmptyState, ListItem, ListSection, LoadingState, Page, TextField } from "./ui";
+import { Alert, Button, EmptyState, ListItem, ListSection, LoadingState, Page, TextField } from "@nuage/ui";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, BASE, message } from "./api";
 

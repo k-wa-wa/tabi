@@ -22,7 +22,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@nuage/ui": "https://github.com/k-wa-wa/nuage-ui/releases/download/v0.4.1/nuage-ui-0.4.1.tgz",
+    "@nuage/ui": "https://github.com/k-wa-wa/nuage-ui/releases/download/v0.5.0/nuage-ui-0.5.0.tgz",
     "@types/html-to-text": "^9.0.4",
     "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
