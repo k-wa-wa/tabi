@@ -13,6 +13,7 @@ const MAX_IMAGE = 3 * 1024 * 1024;
 
 const ASSETS: Record<string, [string, string]> = {
   "/app.js": ["public/app.js", "text/javascript"],
+  "/boot.js": ["public/boot.js", "text/javascript"],
   "/lib.js": ["public/lib.js", "text/javascript"],
   "/style.css": ["public/style.css", "text/css"],
   "/manifest.webmanifest": ["public/manifest.webmanifest", "application/manifest+json"],

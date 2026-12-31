@@ -50,6 +50,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .err { color: var(--bad); font-size: 13px; }
 .banner { padding: 8px 16px; background: var(--bad-soft); color: var(--bad); font-size: 13px; }
 
+.boot { margin: auto; padding: 24px; display: grid; justify-items: center; gap: 16px; text-align: center; color: var(--muted); }
+
 /* 入口 */
 .home { width: 100%; max-width: 480px; margin: 0 auto; padding: calc(48px + env(safe-area-inset-top, 0px)) 20px 40px; display: grid; gap: 28px; align-content: start; }
 .home h1 { font-size: 28px; line-height: 1.35; font-weight: 700; }

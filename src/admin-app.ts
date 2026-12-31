@@ -10,6 +10,7 @@ import { body, common, page, str } from "./web.ts";
 const COOKIE = "tabi_admin";
 const ASSETS: Record<string, [string, string]> = {
   "/admin.js": ["public/admin.js", "text/javascript"],
+  "/boot.js": ["public/boot.js", "text/javascript"],
   "/lib.js": ["public/lib.js", "text/javascript"],
   "/style.css": ["public/style.css", "text/css"],
   "/icon-192.png": ["public/icon-192.png", "image/png"],
