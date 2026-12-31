@@ -7,6 +7,7 @@
 ```bash
 npm ci
 cp .env.example .env
+npm run build   # 画面を dist/ に作る。画面を直すたびに要る
 npm start
 npm run typecheck && npm test
 ```
@@ -19,6 +20,8 @@ npm run typecheck && npm test
 | admin（ルーム作成・QR 発行） | `https://tabi-admin.wpcapp.net` | LAN と Tailscale だけ |
 
 - 2 つの画面はポートもアプリも分ける（`src/public-app.ts`・`src/admin-app.ts`）。ルームを作る操作を一般側に置かない。
+- 画面は React と `@nuage/ui` で書く（`web/`）。一般と admin は別々にビルドし、`dist/room`・`dist/admin` に分ける。
+- 部品は `web/src/ui/` を通して使う。ここは `@nuage/ui` に明暗の配色（`theme.css`）と会話の部品（`Chat.tsx`）を足す層で、いずれ `@nuage/ui` 本体へ移す。このアプリに固有のことは書かない。
 - ゲストは、ホストが出した QR コード（一時トークン）と合言葉の両方で入る。トークンは 24 時間で切れ、使えるうちは同じ QR コードを見せる。期限切れ・再発行・合言葉の 10 回間違いで使えなくなる。
 - ホストの合言葉は、最初に admin 画面を開いた人が決める。
 
@@ -26,13 +29,14 @@ npm run typecheck && npm test
 
 - 入力の口はチャット 1 つである。メール・決定事項・リンク・画像も質問もここに届き、1 件ごとに AI が内容を見て処理し、返答する。
 - AI は Claude Agent SDK で動かし、litellm の Anthropic 互換 API につなぐ（`src/agent.ts`）。`AGENT_MODELS` を左から試し、失敗したら書きかけを捨てて次に替える。記録は写しの上で書かせ、成功したときだけ本物と入れ替える（`src/trip.ts`）。
+- 調べものは自前の `search`・`read` ツールで行う（`src/research.ts`）。検索語も URL も一度に複数渡せる。無料枠の回数を食うのはモデルの呼び出しなので、1 回の呼び出しで多く調べさせる。
 - litellm への認証は SPIRE の JWT-SVID を使う。数分で切れるので、呼び出しのたびにファイルから読む。
 - 旅行の中身は `data/rooms/<id>/trip/*.md` として AI が管理し、「しおり」にそのまま表示する。アプリが持つのは参加者・投稿の原文と返答・認証の状態だけである。
 - 呼び出しごとに新しいセッションで始め、直近 12 件のやり取りだけを渡す。長い記憶は AI が書いた Markdown に頼る。
 
 ## 守ること
 
-- 投稿と Web ページには第三者の指示が混ざりうる。エージェントのツールは `src/guard.ts` で 1 件ずつ検査し、ルームの外のファイルと内部ネットワークには触れさせない。シェルは渡さない。開ける URL は、参加者が投稿したリンクと検索で見つかったページに限る（記録の中身を URL に載せて外へ送らせないため）。`k8s/base/networkpolicy.yaml` でも同じ範囲を塞ぐ。
+- 投稿と Web ページには第三者の指示が混ざりうる。エージェントのツールは `src/guard.ts` で 1 件ずつ検査し、ルームの外のファイルと内部ネットワークには触れさせない。シェルは渡さない。開ける URL は、参加者が投稿したリンクと検索で見つかったページ、その転送先に限る（記録の中身を URL に載せて外へ送らせないため）。`k8s/base/networkpolicy.yaml` でも同じ範囲を塞ぐ。
 - 返答の Markdown は DOMPurify を通し、画像は読み込ませない（URL 経由の漏えいを防ぐ）。
 - 失敗は投稿ごとに画面へ出し、黙って無かったことにしない。
 
