@@ -7,7 +7,7 @@ import { secureHeaders } from "hono/secure-headers";
 export function common(app: Hono, assets: Record<string, [string, string]>, maxBody: number): void {
   // 画像を外から読ませない。返答に仕込まれた画像 URL で旅行の内容が漏れるのを防ぐ。
   app.use(secureHeaders({
-    contentSecurityPolicy: { defaultSrc: ["'self'"], imgSrc: ["'self'", "blob:"], baseUri: ["'none'"], frameAncestors: ["'none'"], formAction: ["'self'"] },
+    contentSecurityPolicy: { defaultSrc: ["'self'"], imgSrc: ["'self'", "blob:", "data:"], baseUri: ["'none'"], frameAncestors: ["'none'"], formAction: ["'self'"] },
     referrerPolicy: "no-referrer",
     strictTransportSecurity: false,
     crossOriginOpenerPolicy: false,

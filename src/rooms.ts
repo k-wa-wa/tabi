@@ -27,6 +27,8 @@ export type Room = {
   runs: number[];
 };
 const MAX_FAILURES = 10;
+const TICKET_HOURS = 24;
+const usable = (t: Ticket | undefined): t is Ticket => !!t && Date.parse(t.expiresAt) > Date.now() && t.failures < MAX_FAILURES;
 /** 1 日に処理する件数の上限。招待リンクが漏れても AI を使い続けられないようにする。 */
 const MAX_RUNS_PER_DAY = 200;
 /** 1 ルームに置ける画像の数。1 枚は最大 3 MB である。 */
@@ -98,10 +100,7 @@ export class Rooms {
 
   list = () => [...this.#rooms.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   get = (id: string) => this.#rooms.get(id);
-  byTicket = (t: string) => this.list().find((r) => {
-    const k = r.ticket;
-    return k && same(k.token, t) && Date.parse(k.expiresAt) > Date.now() && k.failures < MAX_FAILURES;
-  });
+  byTicket = (t: string) => this.list().find((r) => usable(r.ticket) && same(r.ticket.token, t));
   #trip = (id: string) => new Trip(join(this.#dir, id));
   files = (id: string): Promise<TripFile[]> => this.#trip(id).files();
   image = (id: string, path: string): Promise<Buffer> => readFile(join(this.#dir, id, path));
@@ -114,9 +113,10 @@ export class Rooms {
     return room;
   }
 
-  /** 発行し直すと、前の QR コードは使えなくなる。 */
-  async issueTicket(room: Room, hours: number): Promise<Ticket> {
-    room.ticket = { token: token(24), expiresAt: new Date(Date.now() + hours * 3600_000).toISOString(), failures: 0 };
+  /** 使える QR コードがあればそれを、無ければ新しいものを返す。renew なら必ず作り直し、前のものは使えなくなる。 */
+  async ticket(room: Room, renew: boolean): Promise<Ticket> {
+    if (!renew && usable(room.ticket)) return room.ticket;
+    room.ticket = { token: token(24), expiresAt: new Date(Date.now() + TICKET_HOURS * 3600_000).toISOString(), failures: 0 };
     await this.#save(room);
     return room.ticket;
   }

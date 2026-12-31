@@ -56,7 +56,7 @@ async function hosted() {
   const s = await setup();
   const host = (await s.adm("/api/setup", { passcode: "host-pass" })).cookie;
   const { id } = (await s.adm("/api/rooms", { name: "沖縄", passphrase: "Chura海" }, host)).json;
-  const t = (await s.adm(`/api/rooms/${id}/ticket`, { hours: 1 }, host)).json;
+  const t = (await s.adm(`/api/rooms/${id}/ticket`, {}, host)).json;
   return { ...s, host, id, ticket: t.url.split("#")[1] as string, qr: t };
 }
 
@@ -92,7 +92,8 @@ test("QR の一時トークンと合言葉の両方が揃うと入れる", async
   assert.equal(ok.json.id, id);
   assert.equal((await pub("/api/ticket", { ticket }, ok.cookie)).json.joined, id);
 
-  await adm(`/api/rooms/${id}/ticket`, { hours: 24 }, host);
+  assert.equal((await adm(`/api/rooms/${id}/ticket`, {}, host)).json.url, qr.url, "使えるうちは同じ QR を見せる");
+  await adm(`/api/rooms/${id}/ticket`, { renew: true }, host);
   assert.equal((await pub("/api/ticket", { ticket })).status, 410, "出し直すと古い QR は無効");
   rooms.get(id)!.ticket!.expiresAt = new Date(0).toISOString();
   assert.equal((await pub("/api/ticket", { ticket: rooms.get(id)!.ticket!.token })).status, 410, "期限切れ");
