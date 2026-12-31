@@ -70,7 +70,7 @@ spec:
               value: "/var/run/spiffe-jwt/litellm.jwt"
             # nuage-cluster の manifests/apps/litellm/base/config.yaml にある名前と揃える
             - name: AGENT_MODELS
-              value: "tabi/gemini,tabi/sakura"
+              value: "tabi/gemini,tabi/sakura,tabi/sakura-2"
             - name: SEARXNG_URL
               value: "http://searxng.searxng.svc.cluster.local:8080"
           volumeMounts:
