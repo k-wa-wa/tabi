@@ -1,4 +1,4 @@
-import { api, form, h, homeView, icon, steps } from "./lib.js";
+import { api, form, h, homeView, icon } from "./lib.js";
 
 const passcode = (label, autocomplete) => [{ name: "passcode", label, type: "password", maxLength: 200, autocomplete }];
 const heading = (title, lead) => h("div", {}, h("h1", {}, title), lead && h("p", { className: "lead" }, lead));
@@ -14,12 +14,12 @@ function suggest() {
 async function main() {
   const s = await api("/state");
   if (!s.configured) {
-    return homeView(heading("はじめに", "この画面を開くための、自分用の合言葉を決めてください。"),
-      form({ button: "決める", fields: passcode("自分用の合言葉（8 文字以上）", "new-password"), submit: async (v) => { await api("/setup", v); await main(); } }));
+    return homeView(heading("はじめに"),
+      form({ button: "決める", fields: passcode("ホスト用の合言葉を決める（8 文字以上）", "new-password"), submit: async (v) => { await api("/setup", v); await main(); } }));
   }
   if (!s.authed) {
-    return homeView(heading("たび", "ホスト用の画面です。"),
-      form({ button: "開く", fields: passcode("自分用の合言葉", "current-password"), submit: async (v) => { await api("/login", v); await main(); } }));
+    return homeView(heading("たび"),
+      form({ button: "開く", fields: passcode("ホスト用の合言葉", "current-password"), submit: async (v) => { await api("/login", v); await main(); } }));
   }
   if (!s.rooms.length) return create(true);
   homeView(
@@ -34,12 +34,11 @@ function create(first) {
   homeView(
     !first && back(),
     heading("旅行を作る"),
-    first && steps(["plus", "旅行を作る"], ["qr", "QR を見せて、合言葉を教える"], ["chat", "みんなで情報を集めて、AI に相談する"]),
     form({
       button: "作る",
       fields: [
         { name: "name", label: "旅行の名前", placeholder: "例: 3月の金沢", maxLength: 60, autocomplete: "off" },
-        { name: "passphrase", label: "みんなに教える合言葉（変えられます）", value: suggest(), minLength: 4, maxLength: 100, autocomplete: "off", autocapitalize: "none" },
+        { name: "passphrase", label: "参加用の合言葉", value: suggest(), minLength: 4, maxLength: 100, autocomplete: "off", autocapitalize: "none" },
       ],
       submit: async (v) => {
         const { id } = await api("/rooms", v);
@@ -55,14 +54,13 @@ async function room(r, renew = false) {
   const send = h("button", { className: "btn wide", onclick: () => share(t.url, send) }, icon("share"), "リンクを送る");
   homeView(
     back(),
-    heading(r.name, r.members.length ? `参加中: ${r.members.join("、")}` : null),
+    heading(r.name, r.members.length ? r.members.join("、") : null),
     h("div", { className: "invite" },
       h("div", { className: "qr", role: "img", "aria-label": "参加用の QR コード", html: t.svg }),
       h("p", { className: "pass" }, icon("key"), h("span", {}, "合言葉"), h("b", {}, r.passphrase))),
-    steps(["qr", "QR を見せるか、リンクを送る"], ["key", "合言葉は口頭か別のメッセージで伝える"]),
     send,
     h("a", { className: "btn quiet wide", href: t.url }, "自分も参加する"),
-    h("p", { className: "lead small" }, `${until} まで使えます。`,
+    h("p", { className: "lead small" }, `${until} まで`,
       h("button", { className: "text-btn inline", onclick: (e) => {
         if (!confirm("いままでの QR とリンクは使えなくなります。作り直しますか？")) return;
         e.target.disabled = true; room(r, true).catch(failed);

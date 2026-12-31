@@ -108,11 +108,11 @@ test("合言葉を 10 回間違えた QR は使えなくなる", async () => {
 
 test("参加者だけが投稿でき、同じルームは 1 件ずつ処理する", async () => {
   const { pub, id, ticket, rooms, maxActive } = await hosted();
-  assert.equal((await pub(`/api/rooms/${id}/items`, { kind: "chat", text: "a" })).status, 403);
+  assert.equal((await pub(`/api/rooms/${id}/items`, { text: "a" })).status, 403);
   const { cookie } = await pub("/api/join", { ticket, passphrase: "chura海", name: "A" });
   const jpeg = Buffer.from("ffd8ffe000", "hex").toString("base64");
-  await Promise.all([{ text: "1" }, { text: "", image: jpeg }, { text: "失敗して" }].map((b) => pub(`/api/rooms/${id}/items`, { kind: "chat", ...b }, cookie)));
-  assert.equal((await pub(`/api/rooms/${id}/items`, { kind: "post", text: "", image: "PHN2Zz4=" }, cookie)).status, 400);
+  await Promise.all([{ text: "1" }, { text: "", image: jpeg }, { text: "失敗して" }].map((b) => pub(`/api/rooms/${id}/items`, b, cookie)));
+  assert.equal((await pub(`/api/rooms/${id}/items`, { text: "", image: "PHN2Zz4=" }, cookie)).status, 400);
   const items = rooms.get(id)!.items;
   while (items.some((i: Item) => i.status === "queued" || i.status === "running")) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(items.map((i) => i.status).sort(), ["done", "done", "failed"]);
@@ -126,7 +126,7 @@ test("参加者だけが投稿でき、同じルームは 1 件ずつ処理す�
 test("再起動で途中だった投稿は失敗として見える", async () => {
   const { dataDir, rooms } = await setup();
   const room = await rooms.create("x", "abcd");
-  room.items.push({ id: "a", kind: "chat", author: "A", text: "t", at: "", status: "running" });
+  room.items.push({ id: "a", author: "A", text: "t", at: "", status: "running" });
   await rooms.join(room, "A");
   const again = new Rooms(dataDir, async () => "");
   await again.load();
@@ -144,9 +144,9 @@ test("失敗した回の書きかけは残らず、成功した写しだけが�
   // status は写しを消す前に変わる。消した後に出る files の通知を 3 件分待つ。
   let left = 3;
   const cleaned = new Promise<void>((r) => rooms.subscribe(room.id, (e) => { if (e.type === "files" && --left === 0) r(); }));
-  await rooms.add(room, "post", "A", "予約", jpeg);
-  await rooms.add(room, "chat", "A", "失敗して");
-  await rooms.add(room, "chat", "A", "切り替えて");
+  await rooms.add(room, "A", "予約", jpeg);
+  await rooms.add(room, "A", "失敗して");
+  await rooms.add(room, "A", "切り替えて");
   await cleaned;
   assert.deepEqual((await rooms.files(room.id)).map((f) => f.name), ["itinerary.md", "second.md"]);
   assert.deepEqual((await readdir(join(dataDir, "rooms", room.id))).sort(), ["images", "room.json", "trip"]);
@@ -156,7 +156,7 @@ test("失敗した回の書きかけは残らず、成功した写しだけが�
 test("入れ替えや作成の途中で落ちても、次の起動で記録が戻る", async () => {
   const { rooms, dataDir } = await setup();
   const room = await rooms.create("x", "abcd");
-  await rooms.add(room, "chat", "A", "a");
+  await rooms.add(room, "A", "a");
   await settle(room);
   await new Promise((r) => setTimeout(r, 50));
   const dir = join(dataDir, "rooms", room.id);
@@ -175,7 +175,7 @@ test("1 日の上限は、同時の画像投稿でも再実行でも超えない
   const room = await rooms.create("x", "abcd");
   room.runs = Array.from({ length: 198 }, () => Date.now());
   const jpeg = Buffer.from("ffd8ff", "hex");
-  const got = await Promise.allSettled([1, 2, 3, 4].map(() => rooms.add(room, "chat", "A", "失敗して", jpeg)));
+  const got = await Promise.allSettled([1, 2, 3, 4].map(() => rooms.add(room, "A", "失敗して", jpeg)));
   assert.equal(got.filter((r) => r.status === "fulfilled").length, 2);
   await settle(room);
   await assert.rejects(rooms.retry(room, room.items[0].id), /上限/);

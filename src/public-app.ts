@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import type { Config } from "./config.ts";
-import { LimitError, type Kind, type Room, type RoomEvent, type Rooms } from "./rooms.ts";
+import { LimitError, type Room, type RoomEvent, type Rooms } from "./rooms.ts";
 import { SESSION_DAYS, type Sessions } from "./sessions.ts";
 import { body, common, page, str } from "./web.ts";
 
@@ -94,7 +94,6 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     const m = member(c);
     if (!m) return outsider(c);
     const b = await body(c);
-    if (b.kind !== "post" && b.kind !== "chat") return c.json({ error: "種類が不正です" }, 400);
     let jpeg: Buffer | undefined;
     if (b.image !== undefined) {
       jpeg = Buffer.from(typeof b.image === "string" ? b.image : "", "base64");
@@ -102,7 +101,7 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     }
     const text = str(b.text, MAX_TEXT) ?? (jpeg && !b.text ? "（画像）" : null);
     if (!text) return c.json({ error: `${MAX_TEXT.toLocaleString()} 文字以内で入れてください` }, 400);
-    return limited(c, async () => c.json(await rooms.add(m.room, b.kind as Kind, m.name, text, jpeg)));
+    return limited(c, async () => c.json(await rooms.add(m.room, m.name, text, jpeg)));
   });
 
   app.get("/api/rooms/:id/items/:item/image", async (c) => {

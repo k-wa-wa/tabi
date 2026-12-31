@@ -1,4 +1,4 @@
-import { BASE, ICON, api, app, form, h, homeView, steps } from "./lib.js";
+import { BASE, ICON, api, app, form, h, homeView, icon } from "./lib.js";
 import { marked } from "./vendor/marked.js";
 import DOMPurify from "./vendor/purify.js";
 
@@ -17,10 +17,10 @@ function linkify(text) {
 
 const waiting = (item) => item.status === "queued" || item.status === "running";
 /** 処理中の表示。進み具合が届くたびに作り直すので、輪の角度を時刻に合わせて途切れなく回す。 */
-function work(text, hint) {
+function work(text) {
   const ring = h("span", { className: "ring" });
   ring.style.animationDelay = `-${performance.now() % 1000}ms`;
-  return h("div", { className: "work", role: "status" }, ring, h("span", {}, text, hint && h("small", {}, hint)));
+  return h("div", { className: "work", role: "status" }, ring, h("span", {}, text));
 }
 
 async function home() {
@@ -28,8 +28,7 @@ async function home() {
   if (me.rooms.length === 1) return location.replace(`${BASE}/r/${me.rooms[0].id}`);
   homeView(
     h("h1", {}, me.rooms.length ? "旅行" : "たび"),
-    !me.rooms.length && steps(["qr", "ホストの QR をスマホのカメラで読むか、届いたリンクを開く"], ["key", "合言葉と名前を入れる"]),
-    !me.rooms.length && h("p", { className: "lead" }, "参加済みの人は、最初に使ったブラウザで開いてください。"),
+    !me.rooms.length && h("p", { className: "lead" }, "ホストの QR コードを読み取ると参加できます。"),
     me.rooms.length > 0 && h("nav", { className: "rooms" }, me.rooms.map((r) =>
       h("a", { href: `${BASE}/r/${r.id}` }, h("b", {}, r.name), h("span", {}, r.members.join("、"))))),
   );
@@ -40,12 +39,12 @@ async function join(ticket) {
   if (joined) return location.replace(`${BASE}/r/${joined}`);
   document.title = "旅行に参加する";
   homeView(
-    h("div", {}, h("h1", {}, "旅行に参加する"), h("p", { className: "lead" }, "合言葉はホストに聞いてください。")),
+    h("h1", {}, "旅行に参加する"),
     form({
       button: "参加する",
       fields: [
         { name: "passphrase", label: "合言葉", maxLength: 100, autocomplete: "off", autocapitalize: "none" },
-        { name: "name", label: "あなたの名前", hint: "ほかの人と重ならない名前にしてください。入り直すときは、前と同じ名前を入れます。", maxLength: 20, autocomplete: "nickname" },
+        { name: "name", label: "名前（入り直すときは同じ名前）", maxLength: 20, autocomplete: "nickname" },
       ],
       submit: async (v) => { location.replace(`${BASE}/r/${(await api("/join", { ticket, ...v })).id}`); },
     }),
@@ -57,19 +56,19 @@ function roomPage(id) {
   const progress = new Map();
   const nodes = new Map();
   const opened = new Set();
-  let tab = "post";
+  let tab = "chat";
 
   const title = h("h1", {}, "読み込み中");
-  const members = h("p");
+  const names = h("span");
+  const members = h("p", { hidden: true }, icon("users"), names);
   const banner = h("p", { className: "banner", role: "status", hidden: true });
   const guide = h("div", { className: "scroll guide" });
-  const busy = h("div", { className: "busy", hidden: true }, work("AI が投稿を処理しています"));
+  const busy = h("div", { className: "busy", hidden: true }, work("AI が処理しています"));
   const panes = {
-    post: talkPane("post", "情報を送る", "予約や行きたい場所"),
+    chat: talkPane("チャット", "予約、リンク、質問など"),
     guide: { el: h("section", { className: "pane guide-pane" }, h("h2", {}, "しおり"), busy, guide) },
-    chat: talkPane("chat", "AI に相談", "質問や、旅程の変更"),
   };
-  const tabs = Object.fromEntries([["post", "情報を送る"], ["chat", "AI に相談"], ["guide", "しおり"]].map(([k, name]) =>
+  const tabs = Object.fromEntries([["chat", "チャット"], ["guide", "しおり"]].map(([k, name]) =>
     [k, h("button", { role: "tab", onclick: () => show(k) }, h("span", { html: ICON[k] }), name)]));
 
   // ほかの旅行にも入っている人にだけ、一覧へ戻る口を見せる。
@@ -82,7 +81,7 @@ function roomPage(id) {
     h("div", { className: "panes" }, Object.values(panes).map((p) => p.el)),
     h("nav", { className: "tabs", role: "tablist" }, Object.values(tabs)),
   );
-  show("post");
+  show("chat");
   trackKeyboard();
 
   const es = new EventSource(`${BASE}/api/rooms/${id}/events`);
@@ -103,7 +102,7 @@ function roomPage(id) {
       document.title = title.textContent = e.name;
       notice("");
       drawMembers();
-      for (const k of ["post", "chat"]) drawAll(k);
+      drawAll();
       drawGuide();
       drawWaiting();
     } else if (e.type === "item") {
@@ -112,7 +111,7 @@ function roomPage(id) {
       if (e.item.status !== "running") progress.delete(e.item.id);
       drawItem(e.item);
       drawWaiting();
-      if (e.item.status === "done" || e.item.status === "failed") mark(e.item.kind);
+      if (e.item.status === "done" || e.item.status === "failed") mark("chat");
     } else if (e.type === "progress") {
       progress.set(e.id, { ...(e.text === undefined ? {} : progress.get(e.id)), ...e });
       const item = state.items.find((x) => x.id === e.id);
@@ -129,11 +128,10 @@ function roomPage(id) {
   }
 
   function notice(text) { banner.textContent = text; banner.hidden = !text; }
-  function drawMembers() { members.textContent = state.members.map((m) => (m === state.me ? `${m}（自分）` : m)).join("、"); }
-  /** AI の処理中と、情報の有無で変わる案内を描き直す。 */
+  function drawMembers() { names.textContent = state.members.join("、"); members.hidden = false; }
+  /** AI の処理中と、投稿の有無で変わる案内を描き直す。 */
   function drawWaiting() {
     busy.hidden = !state.items.some(waiting);
-    if (!state.items.some((i) => i.kind === "chat")) drawAll("chat");
     if (!state.files.some((f) => f.name === "itinerary.md")) drawGuide();
   }
   function mark(k) { if (k !== tab) tabs[k].classList.add("new"); }
@@ -148,7 +146,7 @@ function roomPage(id) {
   }
   function toEnd(p) { p.scroll.scrollTop = p.scroll.scrollHeight; }
 
-  function talkPane(kind, name, placeholder) {
+  function talkPane(name, placeholder) {
     const list = h("div", { className: "list" });
     const scroll = h("div", { className: "scroll" }, list);
     const input = h("textarea", { rows: 1, placeholder, "aria-label": placeholder, maxLength: 50000 });
@@ -184,7 +182,7 @@ function roomPage(id) {
         lock(true);
         err.hidden = true;
         try {
-          await api(`/rooms/${id}/items`, { kind, text: input.value, ...(image ? { image } : {}) });
+          await api(`/rooms/${id}/items`, { text: input.value, ...(image ? { image } : {}) });
           input.value = "";
           attach(null);
           fit();
@@ -197,42 +195,30 @@ function roomPage(id) {
     return { el: h("section", { className: "pane" }, h("h2", {}, name), scroll, err, preview, f), list, scroll, input, fit };
   }
 
-  function drawAll(kind) {
-    const p = panes[kind];
-    p.list.replaceChildren();
-    const items = state.items.filter((i) => i.kind === kind);
-    for (const i of items) { nodes.delete(i.id); drawItem(i); }
-    if (!items.length) p.list.append(emptyView(kind));
+  function drawAll() {
+    const p = panes.chat;
+    p.list.replaceChildren(state.items.length ? "" : h("div", { className: "empty" }, h("b", {}, "旅行のことを何でも送ってください"),
+      h("p", {}, "予約メール、写真、行きたい場所のリンク、質問。AI が調べて答え、しおりにまとめます。")));
+    nodes.clear();
+    for (const i of state.items) drawItem(i);
     toEnd(p);
   }
 
-  function emptyView(kind) {
-    if (kind === "post") {
-      return h("div", { className: "empty" }, h("b", {}, "旅行の情報をここに送ってください"),
-        steps(["mail", "予約メールの本文や写真"], ["link", "気になる場所のリンク"], ["check", "決まったこと"]),
-        h("p", {}, "AI が調べて返答し、旅行の記録に加えます。投稿と返答は参加者全員に見えます。"));
-    }
-    return h("div", { className: "empty" }, h("b", {}, "AI に何でも聞けます"),
-      steps(["chat", "「雨の日はどうする？」"], ["guide", "「宿の予約番号は？」"]),
-      h("p", {}, "質問と返答は参加者全員に見えます。"), hasInfo() ? askPlan() : h("p", {}, "情報を送ると、ここから旅程を作れます。"));
-  }
-
   /** 旅程作りはだれもが最初に頼むことなので、文章を考えなくても 1 回押せば始まるようにする。 */
-  const askPlan = () => h("button", { className: "btn", disabled: state.items.some((i) => i.kind === "chat" && waiting(i)), onclick: async (e) => {
+  const askPlan = () => h("button", { className: "btn", disabled: state.items.some(waiting), onclick: async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      await api(`/rooms/${id}/items`, { kind: "chat", text: "集まった情報から旅程を作って" });
+      await api(`/rooms/${id}/items`, { text: "集まった情報から旅程を作って" });
       show("chat");
     } catch (x) { notice(x.message); btn.disabled = false; }
   } }, "旅程を作ってもらう");
-  const hasInfo = () => state.items.some((i) => i.kind === "post");
 
   function drawItem(item) {
-    const p = panes[item.kind];
+    const p = panes.chat;
     const stick = p.scroll.scrollHeight - p.scroll.scrollTop - p.scroll.clientHeight < 120;
     p.list.querySelector(".empty")?.remove();
-    const el = item.kind === "chat" ? chatItem(item) : postItem(item);
+    const el = said(item);
     const old = nodes.get(item.id);
     if (old) old.replaceWith(el); else p.list.append(el);
     nodes.set(item.id, el);
@@ -250,8 +236,8 @@ function roomPage(id) {
     }
     const g = progress.get(item.id) ?? {};
     return h("div", { className: "reply" }, g.text && md(g.text),
-      item.status === "queued" ? work("受け付けました", "前の投稿が終わると始まります")
-        : g.text ? work("書いています") : work(g.activity ?? "考えています", "1 分ほどかかることがあります"));
+      item.status === "queued" ? work("順番を待っています")
+        : g.text ? work("書いています") : work(g.activity ?? "考えています"));
   }
 
   const picture = (item) => {
@@ -263,20 +249,16 @@ function roomPage(id) {
   /** 文章なしで画像だけを送ると、サーバーが「（画像）」という本文を付ける。画面では画像だけで分かる。 */
   const onlyImage = (item) => item.image && item.text === "（画像）";
 
-  function chatItem(item) {
-    return h("article", { className: `msg${item.author === state.me ? " mine" : ""}` },
-      h("div", { className: "said" }, meta(item), picture(item), !onlyImage(item) && h("div", { className: "bubble" }, linkify(item.text))), reply(item));
-  }
-
-  function postItem(item) {
+  function said(item) {
     const long = item.text.length > 220 || item.text.split("\n").length > 6;
-    const raw = !onlyImage(item) && h("div", { className: `raw${long ? " long" : ""}${opened.has(item.id) ? " open" : ""}` }, linkify(item.text));
+    const raw = h("div", { className: `raw${long ? " long" : ""}${opened.has(item.id) ? " open" : ""}` }, linkify(item.text));
     const more = long && h("button", { className: "more", onclick: () => {
       const open = raw.classList.toggle("open");
       if (open) opened.add(item.id); else opened.delete(item.id);
       more.textContent = open ? "たたむ" : "全文を見る";
     } }, opened.has(item.id) ? "たたむ" : "全文を見る");
-    return h("article", { className: "post" }, meta(item), picture(item), raw, more, reply(item));
+    return h("article", { className: `msg${item.author === state.me ? " mine" : ""}` },
+      h("div", { className: "said" }, meta(item), picture(item), !onlyImage(item) && h("div", { className: "bubble" }, raw, more)), reply(item));
   }
 
   function drawGuide() {
@@ -285,8 +267,7 @@ function roomPage(id) {
     const rest = state.files.filter((f) => f !== main);
     guide.replaceChildren(
       main ? md(main.body) : h("div", { className: "empty" }, h("b", {}, "しおりはまだありません"),
-        h("p", {}, hasInfo() ? "集まった情報から、AI が旅程を作ります。" : "まず、予約や行きたい場所を送ってください。"),
-        hasInfo() ? askPlan() : h("button", { className: "btn", onclick: () => { show("post"); panes.post.input.focus(); } }, "情報を送る")),
+        state.items.length ? askPlan() : h("p", {}, "チャットに予約や行きたい場所を送ると作れます。")),
       rest.length ? h("div", { className: "notes" }, rest.map((f) => {
         const d = h("details", { open: open.has(f.name) }, h("summary", {}, f.body.match(/^#\s+(.+)$/m)?.[1] ?? f.name), md(f.body));
         d.dataset.name = f.name;
