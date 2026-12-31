@@ -141,10 +141,13 @@ test("失敗した回の書きかけは残らず、成功した写しだけが�
   const { rooms, dataDir } = await setup();
   const room = await rooms.create("x", "abcd");
   const jpeg = Buffer.from("ffd8ff", "hex");
+  // status は写しを消す前に変わる。消した後に出る files の通知を 3 件分待つ。
+  let left = 3;
+  const cleaned = new Promise<void>((r) => rooms.subscribe(room.id, (e) => { if (e.type === "files" && --left === 0) r(); }));
   await rooms.add(room, "post", "A", "予約", jpeg);
   await rooms.add(room, "chat", "A", "失敗して");
   await rooms.add(room, "chat", "A", "切り替えて");
-  await settle(room);
+  await cleaned;
   assert.deepEqual((await rooms.files(room.id)).map((f) => f.name), ["itinerary.md", "second.md"]);
   assert.deepEqual((await readdir(join(dataDir, "rooms", room.id))).sort(), ["images", "room.json", "trip"]);
   assert.deepEqual((await readdir(join(dataDir, "rooms", room.id, "trip"))).sort(), ["itinerary.md", "second.md"]);
