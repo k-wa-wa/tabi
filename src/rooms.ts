@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Agent, Progress } from "./agent.ts";
@@ -9,13 +9,23 @@ export type Item = {
   kind: Kind;
   author: string;
   text: string;
+  /** trip/ からの相対パス。 */
+  image?: string;
   at: string;
   status: "queued" | "running" | "done" | "failed";
   reply?: string;
   repliedAt?: string;
   error?: string;
 };
-export type Room = { id: string; name: string; invite: string; createdAt: string; members: string[]; items: Item[] };
+/** QR コードに載せる一時トークン。合言葉を何度も間違えたら使えなくする。 */
+export type Ticket = { token: string; expiresAt: string; failures: number };
+export type Room = {
+  id: string; name: string; passphrase: string; ticket?: Ticket;
+  createdAt: string; members: string[]; items: Item[];
+};
+const MAX_FAILURES = 10;
+/** 1 日に処理する件数の上限。招待リンクが漏れても AI を使い続けられないようにする。 */
+const MAX_ITEMS_PER_DAY = 200;
 export type TripFile = { name: string; body: string };
 export type RoomEvent =
   | { type: "item"; item: Item }
@@ -24,6 +34,12 @@ export type RoomEvent =
   | ({ type: "progress"; id: string } & Progress);
 
 const token = (n: number) => randomBytes(n).toString("base64url");
+export function same(a: string, b: string): boolean {
+  const h = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(h(a), h(b));
+}
+/** 全角・半角や大文字・小文字の違いで入れない、を避ける。 */
+const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
 
 /** 途中で落ちても壊れたファイルが残らないよう、書き終えてから置き換える。 */
 export async function writeJson(path: string, value: unknown): Promise<void> {
@@ -31,6 +47,8 @@ export async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(tmp, JSON.stringify(value, null, 1), { mode: 0o600 });
   await rename(tmp, path);
 }
+
+export class LimitError extends Error {}
 
 /**
  * アプリが持つのはルーム・参加者・投稿の原文と返答だけである。
@@ -65,26 +83,51 @@ export class Rooms {
 
   list = () => [...this.#rooms.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   get = (id: string) => this.#rooms.get(id);
-  byInvite = (invite: string) => this.list().find((r) => r.invite === invite);
+  byTicket = (t: string) => this.list().find((r) => {
+    const k = r.ticket;
+    return k && same(k.token, t) && Date.parse(k.expiresAt) > Date.now() && k.failures < MAX_FAILURES;
+  });
   tripDir = (id: string) => join(this.#dir, id, "trip");
 
-  async create(name: string): Promise<Room> {
-    const room: Room = { id: token(9), name, invite: token(18), createdAt: new Date().toISOString(), members: [], items: [] };
+  async create(name: string, passphrase: string): Promise<Room> {
+    const room: Room = { id: token(9), name, passphrase, createdAt: new Date().toISOString(), members: [], items: [] };
     await mkdir(this.tripDir(room.id), { recursive: true });
     this.#rooms.set(room.id, room);
     await this.#save(room);
     return room;
   }
 
+  /** 発行し直すと、前の QR コードは使えなくなる。 */
+  async issueTicket(room: Room, hours: number): Promise<Ticket> {
+    room.ticket = { token: token(24), expiresAt: new Date(Date.now() + hours * 3600_000).toISOString(), failures: 0 };
+    await this.#save(room);
+    return room.ticket;
+  }
+
+  async checkPassphrase(room: Room, input: string): Promise<boolean> {
+    if (same(normalize(input), normalize(room.passphrase))) return true;
+    if (room.ticket) room.ticket.failures++;
+    await this.#save(room);
+    return false;
+  }
+
+  /** 端末を替えた人が戻れるよう、すでにある名前で入ったら同じ人として続ける。 */
   async join(room: Room, name: string): Promise<void> {
-    if (room.members.includes(name)) throw new Error("同じ名前の人がすでにいます。別の名前にしてください");
+    if (room.members.includes(name)) return;
     room.members.push(name);
     await this.#save(room);
     this.#emit(room.id, { type: "members", members: room.members });
   }
 
-  async add(room: Room, kind: Kind, author: string, text: string): Promise<Item> {
+  async add(room: Room, kind: Kind, author: string, text: string, jpeg?: Buffer): Promise<Item> {
+    const since = Date.now() - 86400_000;
+    if (room.items.filter((i) => Date.parse(i.at) > since).length >= MAX_ITEMS_PER_DAY) throw new LimitError();
     const item: Item = { id: token(9), kind, author, text, at: new Date().toISOString(), status: "queued" };
+    if (jpeg) {
+      item.image = `images/${item.id}.jpg`;
+      await mkdir(join(this.tripDir(room.id), "images"), { recursive: true });
+      await writeFile(join(this.tripDir(room.id), item.image), jpeg);
+    }
     room.items.push(item);
     await this.#update(room, item);
     this.#enqueue(room, item);
@@ -175,7 +218,7 @@ export function buildPrompt(room: Room, item: Item, files: string[], boundary: s
 直近のやり取り（長いものは省略）:
 ${recent.join("\n") || "- 無し"}
 
-${item.author} からの${item.kind === "post" ? "情報の投稿" : "チャット"}が届いた。<input-${boundary}> の中が本文である。
+${item.author} からの${item.kind === "post" ? "情報の投稿" : "チャット"}が届いた。<input-${boundary}> の中が本文である。${item.image ? `画像が付いている: ${item.image}` : ""}
 <input-${boundary}>
 ${item.text}
 </input-${boundary}>`;

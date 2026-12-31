@@ -1,0 +1,66 @@
+# 一般画面はインターネットに公開され、エージェントは投稿された URL を開く。
+# アプリ側の検査 (src/guard.ts) をすり抜けても、LAN やクラスタの他のサービスには届かないようにする。
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: tabi
+spec:
+  endpointSelector:
+    matchLabels:
+      app: tabi
+  ingress:
+    # インターネットからの入口。admin のポートは開けない
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: nuage-honeytrap
+            app: cloudflared
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # LAN・Tailscale からの入口 (Ingress)
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+            - port: "8082"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: litellm
+            app: litellm
+        - matchLabels:
+            io.kubernetes.pod.namespace: searxng
+            app: searxng
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # 投稿されたリンクを開くため
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "80"
+              protocol: TCP

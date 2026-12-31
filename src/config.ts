@@ -2,14 +2,16 @@ import { resolve } from "node:path";
 
 export type Config = {
   port: number;
+  adminPort: number;
+  /** 一般画面の URL（末尾のスラッシュ無し）。 */
+  publicUrl: string;
+  /** 一般画面の置き場所。例: /tabi */
+  basePath: string;
   dataDir: string;
-  hostPasscode: string;
-  /** Anthropic 互換 API（/v1/messages の手前まで）。OpenRouter・llama.cpp など。 */
   llmBaseUrl: string;
-  /** 空なら AI は動かず、投稿ごとにエラーを表示する。 */
-  llmApiKey: string;
+  llmTokenFile: string;
+  models: string[];
   searxngUrl: string;
-  model: string;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -18,15 +20,25 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     if (!v) throw new Error(`環境変数 ${name} が必要である`);
     return v;
   };
-  const port = Number(need("PORT"));
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT が不正である");
+  const port = (name: string): number => {
+    const n = Number(need(name));
+    if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`${name} が不正である`);
+    return n;
+  };
+  const publicUrl = need("PUBLIC_URL").replace(/\/+$/, "");
+  const basePath = new URL(publicUrl).pathname;
+  if (!/^\/[a-z0-9-]+$/.test(basePath)) throw new Error("PUBLIC_URL には /tabi のような 1 段のパスが必要である");
+  const models = need("AGENT_MODELS").split(",").map((m) => m.trim()).filter(Boolean);
+  if (!models.length) throw new Error("AGENT_MODELS が空である");
   return {
-    port,
+    port: port("PORT"),
+    adminPort: port("ADMIN_PORT"),
+    publicUrl,
+    basePath,
     dataDir: resolve(need("DATA_DIR")),
-    hostPasscode: need("HOST_PASSCODE"),
     llmBaseUrl: need("LLM_BASE_URL"),
-    llmApiKey: env.LLM_API_KEY?.trim() ?? "",
+    llmTokenFile: resolve(need("LLM_TOKEN_FILE")),
+    models,
     searxngUrl: need("SEARXNG_URL"),
-    model: need("AGENT_MODEL"),
   };
 }

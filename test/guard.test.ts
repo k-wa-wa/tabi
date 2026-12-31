@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readdir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { restore } from "../src/agent.ts";
 import { checkTool, isPublicAddress } from "../src/guard.ts";
 
 const base = await mkdtemp(join(tmpdir(), "tabi-"));
@@ -34,4 +35,17 @@ test("内部ネットワークの URL は開けない", async () => {
     "http://localhost/", "http://2130706433/", "file:///etc/passwd", "https://1.1.1.1:8443/", "x"]) await ng("WebFetch", { url });
   await ok("WebFetch", { url: "https://1.1.1.1/" });
   assert.equal(isPublicAddress("fd00::1"), false);
+});
+
+test("巻き戻しは書きかけの記録だけを消し、処理中に届いた画像は残す", async () => {
+  const d = await mkdtemp(join(tmpdir(), "tabi-"));
+  const backup = await mkdtemp(join(tmpdir(), "tabi-"));
+  await writeFile(join(d, "a.md"), "前");
+  await cp(d, backup, { recursive: true });
+  await writeFile(join(d, "half.md"), "書きかけ");
+  await mkdir(join(d, "images"));
+  await writeFile(join(d, "images/new.jpg"), "x");
+  await restore(backup, d);
+  assert.deepEqual((await readdir(d)).sort(), ["a.md", "images"]);
+  assert.deepEqual(await readdir(join(d, "images")), ["new.jpg"]);
 });

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tabi-data
+  annotations:
+    # 旅行の記録そのものなので、マニフェストから外れても消さない
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  # ノードのローカルディスクに置く。そのノードが壊れると記録も失われる
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi

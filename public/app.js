@@ -1,25 +1,14 @@
-import { marked } from "/vendor/marked.js";
-import DOMPurify from "/vendor/purify.js";
+import { BASE, api, app, form, h, homeView } from "./lib.js";
+import { marked } from "./vendor/marked.js";
+import DOMPurify from "./vendor/purify.js";
 
-const app = document.getElementById("app");
 const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>',
   post: '<svg viewBox="0 0 24 24"><path d="M4 13v6h16v-6M12 15V4M8 8l4-4 4 4"/></svg>',
+  image: '<svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01"/></svg>',
   guide: '<svg viewBox="0 0 24 24"><path d="M6 4h12v16H6zM10 4v16M13 9h2M13 13h2"/></svg>',
 };
-
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "html") el.innerHTML = v;
-    else if (k in el) el[k] = v;
-    else el.setAttribute(k, v);
-  }
-  el.append(...kids.flat().filter((k) => k != null && k !== false));
-  return el;
-}
 
 function md(src) {
   const frag = DOMPurify.sanitize(marked.parse(src, { gfm: true, breaks: true }), {
@@ -34,55 +23,30 @@ function linkify(text) {
     i % 2 ? h("a", { href: p, target: "_blank", rel: "noopener noreferrer" }, p) : p);
 }
 
-async function api(path, body) {
-  const res = await fetch(`/api${path}`, body === undefined ? {} : {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-  }).catch(() => { throw new Error("サーバーにつながりません。通信を確かめてください"); });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error ?? `エラーが起きました (${res.status})`);
-  return json;
-}
-
-function form({ label, button, attrs = {}, submit }) {
-  const input = h("input", { required: true, ...attrs });
-  const err = h("p", { className: "err", role: "alert" });
-  const btn = h("button", { className: "btn" }, button);
-  return h("form", {
-    onsubmit: async (e) => {
-      e.preventDefault();
-      btn.disabled = true;
-      err.textContent = "";
-      try { await submit(input.value); } catch (x) { err.textContent = x.message; }
-      btn.disabled = false;
-    },
-  }, h("label", { className: "field" }, label, input), err, btn);
-}
-
-const homeView = (...kids) => app.replaceChildren(h("div", { className: "scroll" }, h("main", { className: "home" }, ...kids)));
-
 async function home() {
   const me = await api("/me");
   homeView(
-    h("div", {}, h("h1", {}, "たび"), h("p", { className: "lead" }, me.host ? "旅行ごとにルームを作り、招待リンクを配ります。" : "参加するには、ホストから届いた招待リンクを開いてください。")),
+    h("div", {}, h("h1", {}, "たび"), h("p", { className: "lead" }, me.rooms.length ? "参加している旅行です。" : "参加するには、ホストが見せる QR コードを読み取ってください。")),
     me.rooms.length > 0 && h("nav", { className: "rooms" }, me.rooms.map((r) =>
-      h("a", { href: r.joined ? `/r/${r.id}` : `/join/${r.invite}` }, h("b", {}, r.name), h("span", {}, r.members.join("、") || "まだ誰もいません")))),
-    me.host
-      ? form({ label: "新しい旅行の名前", button: "ルームを作る", attrs: { placeholder: "例: 3月の金沢", maxLength: 60 },
-          submit: async (name) => { location.href = `/join/${(await api("/rooms", { name })).invite}`; } })
-      : h("details", {}, h("summary", {}, "ホストの方はこちら"),
-          form({ label: "合言葉", button: "ホストとして入る", attrs: { type: "password", autocomplete: "current-password" },
-            submit: async (passcode) => { await api("/host", { passcode }); await home(); } })),
+      h("a", { href: `${BASE}/r/${r.id}` }, h("b", {}, r.name), h("span", {}, r.members.join("、"))))),
   );
 }
 
-async function join(invite) {
-  const room = await api(`/invites/${invite}`);
-  if (room.joined) return location.replace(`/r/${room.id}`);
-  document.title = room.name;
+async function join(ticket) {
+  const { joined } = await api("/ticket", { ticket });
+  if (joined) return location.replace(`${BASE}/r/${joined}`);
+  document.title = "旅行に参加する";
   homeView(
-    h("div", {}, h("h1", {}, room.name), h("p", { className: "lead" }, room.members.length ? `${room.members.join("、")} が参加しています。` : "最初の参加者になります。")),
-    form({ label: "みんなに見せる名前", button: "参加する", attrs: { maxLength: 20, autocomplete: "nickname" },
-      submit: async (name) => { await api(`/invites/${invite}/join`, { name }); location.replace(`/r/${room.id}`); } }),
+    h("div", {}, h("h1", {}, "旅行に参加する"), h("p", { className: "lead" }, "ホストから聞いた合言葉と、みんなに見せる名前を入れてください。")),
+    form({
+      button: "参加する",
+      fields: [
+        { name: "passphrase", label: "合言葉", maxLength: 100, autocomplete: "off", autocapitalize: "none" },
+        { name: "name", label: "名前", maxLength: 20, autocomplete: "nickname" },
+      ],
+      submit: async (v) => { location.replace(`${BASE}/r/${(await api("/join", { ticket, ...v })).id}`); },
+    }),
+    h("p", { className: "lead small" }, "前に参加したことがある人は、同じ名前を入れると続きから使えます。"),
   );
 }
 
@@ -95,7 +59,6 @@ function roomPage(id) {
 
   const title = h("h1", {}, "読み込み中");
   const members = h("p");
-  const invite = h("button", { className: "btn quiet", hidden: true, onclick: share }, "招待");
   const banner = h("p", { className: "banner", role: "status", hidden: true });
   const guide = h("div", { className: "scroll guide" });
   const panes = {
@@ -107,7 +70,7 @@ function roomPage(id) {
     [k, h("button", { role: "tab", onclick: () => show(k) }, h("span", { html: ICON[k] }), name)]));
 
   app.replaceChildren(
-    h("header", { className: "bar" }, h("a", { className: "icon-btn", href: "/", "aria-label": "一覧へ戻る", html: ICON.back }), h("div", { className: "title" }, title, members), invite),
+    h("header", { className: "bar" }, h("a", { className: "icon-btn", href: `${BASE}/`, "aria-label": "一覧へ戻る", html: ICON.back }), h("div", { className: "title" }, title, members)),
     banner,
     h("div", { className: "panes" }, Object.values(panes).map((p) => p.el)),
     h("nav", { className: "tabs", role: "tablist" }, Object.values(tabs)),
@@ -115,13 +78,13 @@ function roomPage(id) {
   show("chat");
   trackKeyboard();
 
-  const es = new EventSource(`/api/rooms/${id}/events`);
+  const es = new EventSource(`${BASE}/api/rooms/${id}/events`);
   es.onmessage = (m) => handle(JSON.parse(m.data));
   es.onerror = async () => {
     // 参加していないルームなら、つなぎ直しても直らないので入口へ戻す。
     if (es.readyState === EventSource.CLOSED) {
       const me = await api("/me").catch(() => null);
-      if (me && !me.rooms.some((r) => r.id === id && r.joined)) return fail(new Error("このルームに入っていません。招待リンクから参加してください"));
+      if (me && !me.rooms.some((r) => r.id === id)) return fail(new Error("このルームに入っていません。ホストの QR コードから参加してください"));
     }
     notice("接続が切れました。つなぎ直しています…");
   };
@@ -131,8 +94,7 @@ function roomPage(id) {
       state = e;
       progress.clear();
       document.title = title.textContent = e.name;
-      invite.hidden = !e.invite;
-      notice(e.aiReady ? "" : "AI は未接続です（API キーが未設定）。投稿はできますが、返答はエラーになります。");
+      notice("");
       drawMembers();
       for (const k of ["post", "chat"]) drawAll(k);
       drawGuide();
@@ -171,42 +133,48 @@ function roomPage(id) {
   }
   function toEnd(p) { p.scroll.scrollTop = p.scroll.scrollHeight; }
 
-  async function share() {
-    const url = `${location.origin}/join/${state.invite}`;
-    if (navigator.share) return navigator.share({ title: state.name, url }).catch(() => {});
-    try {
-      await navigator.clipboard.writeText(url);
-      invite.textContent = "コピーしました";
-      setTimeout(() => { invite.textContent = "招待"; }, 1800);
-    } catch { prompt("招待リンク", url); }
-  }
-
   function talkPane(kind, name, placeholder, button) {
     const list = h("div", { className: "list" });
     const scroll = h("div", { className: "scroll" }, list);
     const input = h("textarea", { rows: 1, placeholder, "aria-label": placeholder, maxLength: 50000 });
     const btn = h("button", { className: "btn" }, button);
     const err = h("p", { className: "banner", role: "alert", hidden: true });
+    let image = null;
+    const file = h("input", { type: "file", accept: "image/*", hidden: true });
+    const preview = h("div", { className: "attached", hidden: true });
+    const attach = (jpeg) => {
+      image = jpeg;
+      preview.hidden = !jpeg;
+      preview.replaceChildren(...(jpeg ? [h("span", {}, "画像を 1 枚付けました"), h("button", { type: "button", onclick: () => attach(null) }, "外す")] : []));
+    };
+    file.addEventListener("change", async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      err.hidden = true;
+      try { attach(await toJpeg(f)); } catch { err.textContent = "この画像は読み込めませんでした"; err.hidden = false; }
+    });
     const fit = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight + 2}px`; };
     input.addEventListener("input", fit);
     const f = h("form", {
       className: "composer",
       onsubmit: async (e) => {
         e.preventDefault();
-        if (!input.value.trim() || btn.disabled) return;
+        if ((!input.value.trim() && !image) || btn.disabled) return;
         btn.disabled = true;
         err.hidden = true;
         try {
-          await api(`/rooms/${id}/items?kind=${kind}`, { text: input.value });
+          await api(`/rooms/${id}/items`, { kind, text: input.value, ...(image ? { image } : {}) });
           input.value = "";
+          attach(null);
           fit();
         } catch (x) { err.textContent = x.message; err.hidden = false; }
         btn.disabled = false;
       },
-    }, input, btn);
+    }, h("button", { type: "button", className: "icon-btn", "aria-label": "画像を付ける", html: ICON.image, onclick: () => file.click() }), file, input, btn);
     // 送信は Ctrl/⌘ + Enter。Enter だけで送ると、変換の確定や改行と衝突する。
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) f.requestSubmit(); });
-    return { el: h("section", { className: "pane" }, h("h2", {}, name), scroll, err, f), list, scroll, input, fit };
+    return { el: h("section", { className: "pane" }, h("h2", {}, name), scroll, err, preview, f), list, scroll, input, fit };
   }
 
   function drawAll(kind) {
@@ -221,7 +189,7 @@ function roomPage(id) {
   function emptyView(kind) {
     if (kind === "post") {
       return h("div", { className: "empty" }, h("b", {}, "旅行の情報をここに集めます"),
-        h("p", {}, "予約メールの本文、決まったこと、気になる場所のリンク。貼るだけで記録され、リンクは中身を調べて返します。"));
+        h("p", {}, "予約メールの本文や画面の写し、決まったこと、気になる場所のリンク。送るだけで記録され、リンクは中身を調べて返します。"));
     }
     return h("div", { className: "empty" }, h("b", {}, "何から決めますか"),
       ["集まった情報から旅程のたたき台を作って", "まだ決まっていないことを教えて", "雨の日の代わりの案を出して"].map((t) =>
@@ -253,9 +221,15 @@ function roomPage(id) {
       h("p", { className: "work" }, item.status === "queued" ? "順番を待っています" : g.text ? "書いています" : g.activity ?? "考えています"));
   }
 
+  const picture = (item) => {
+    if (!item.image) return null;
+    const src = `${BASE}/api/rooms/${id}/items/${item.id}/image`;
+    return h("a", { href: src, target: "_blank", className: "picture" }, h("img", { src, alt: "投稿された画像", loading: "lazy" }));
+  };
+
   function chatItem(item) {
     return h("article", { className: `msg${item.author === state.me ? " mine" : ""}` },
-      h("div", { className: "said" }, meta(item), h("div", { className: "bubble" }, linkify(item.text))), reply(item));
+      h("div", { className: "said" }, meta(item), picture(item), h("div", { className: "bubble" }, linkify(item.text))), reply(item));
   }
 
   function postItem(item) {
@@ -266,7 +240,7 @@ function roomPage(id) {
       if (open) opened.add(item.id); else opened.delete(item.id);
       more.textContent = open ? "たたむ" : "全文を見る";
     } }, opened.has(item.id) ? "たたむ" : "全文を見る");
-    return h("article", { className: "post" }, meta(item), raw, more, reply(item));
+    return h("article", { className: "post" }, meta(item), picture(item), raw, more, reply(item));
   }
 
   function drawGuide() {
@@ -285,6 +259,23 @@ function roomPage(id) {
   }
 }
 
+/** 大きな写真を縮め、撮影場所などの付帯情報を落とした JPEG（base64）にする。 */
+async function toJpeg(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = h("canvas", { width: Math.round(img.naturalWidth * scale), height: Math.round(img.naturalHeight * scale) });
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+
 function trackKeyboard() {
   const vv = window.visualViewport;
   if (!vv) return;
@@ -301,12 +292,12 @@ function trackKeyboard() {
 
 function fail(e) {
   homeView(h("div", {}, h("h1", {}, "開けませんでした"), h("p", { className: "lead" }, e.message)),
-    h("button", { className: "btn", onclick: () => location.reload() }, "読み込み直す"), h("a", { href: "/" }, "最初の画面へ"));
+    h("button", { className: "btn", onclick: () => location.reload() }, "読み込み直す"), h("a", { href: `${BASE}/` }, "最初の画面へ"));
 }
 
-const [, page, key] = location.pathname.split("/");
+const [page, key] = location.pathname.slice(BASE.length + 1).split("/");
 try {
   if (page === "r") roomPage(key);
-  else if (page === "join") await join(key);
+  else if (page === "join") await join(location.hash.slice(1));
   else await home();
 } catch (e) { fail(e); }
