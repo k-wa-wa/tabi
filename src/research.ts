@@ -26,12 +26,18 @@ export async function search(base: string, queries: string[], urls: KnownUrls, o
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return { q, hits: ((await res.json()) as { results: Hit[] }).results.slice(0, 10) };
+      const { results, unresponsive_engines: refused = [] } = (await res.json()) as { results: Hit[]; unresponsive_engines?: string[][] };
+      // 検索元に断られても 200 と 0 件が返る。そのまま渡すと、AI は「調べたが無かった」と受け取ってしまう。
+      if (!results.length && refused.length) throw new Error(`検索元が応じない: ${refused.map((e) => e.join(" ")).join("、")}`);
+      return { q, hits: results.slice(0, 10) };
     } catch (e) {
       return { q, error: e instanceof Error ? e.message : String(e) };
     }
   }));
-  if (found.every((f) => f.error)) throw new Error(`検索に失敗した (${found[0].error})`);
+  if (found.every((f) => f.error)) {
+    console.error(`[search] ${found[0].error}`);
+    throw new Error(`検索に失敗した (${found[0].error})。言葉を変えても直らない。いまは検索が使えず確かめられていないことを返答で伝え、記憶で埋めない`);
+  }
   const list = found.map(({ q, hits, error }) => {
     const rows = (hits ?? []).filter((r) => !seen.has(r.url) && seen.add(r.url)).map((r) => {
       urls.add(r.url);
