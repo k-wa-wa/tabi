@@ -11,6 +11,8 @@ export type Config = {
   llmBaseUrl: string;
   llmTokenFile: string;
   models: string[];
+  /** atelier の agent-runner。置けば 1 番手として使い、応じなければ models に替える。 */
+  runner?: { url: string; tokenFile: string };
   searxngUrl: string;
 };
 
@@ -30,6 +32,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   if (!/^\/[a-z0-9-]+$/.test(basePath)) throw new Error("PUBLIC_URL には /tabi のような 1 段のパスが必要である");
   const models = need("AGENT_MODELS").split(",").map((m) => m.trim()).filter(Boolean);
   if (!models.length) throw new Error("AGENT_MODELS が空である");
+  const runnerUrl = env.RUNNER_URL?.trim().replace(/\/+$/, "");
   return {
     port: port("PORT"),
     adminPort: port("ADMIN_PORT"),
@@ -39,6 +42,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     llmBaseUrl: need("LLM_BASE_URL"),
     llmTokenFile: resolve(need("LLM_TOKEN_FILE")),
     models,
+    runner: runnerUrl ? { url: runnerUrl, tokenFile: resolve(need("RUNNER_TOKEN_FILE")) } : undefined,
     searxngUrl: need("SEARXNG_URL"),
   };
 }

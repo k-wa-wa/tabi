@@ -171,10 +171,11 @@ function Reply({ room, item, progress }: { room: string; item: Item; progress?: 
       </ChatRow>
     );
   }
+  const step = item.status === "queued" ? "順番を待っています" : progress?.text ? "書いています" : (progress?.activity ?? "考えています");
   return (
     <ChatRow {...ai}>
       {progress?.text && <Markdown body={progress.text} />}
-      <p className="work"><Spinner size={20} />{item.status === "queued" ? "順番を待っています" : progress?.text ? "書いています" : (progress?.activity ?? "考えています")}</p>
+      <p className="work"><Spinner size={20} /><span key={step} className="step">{step}</span></p>
     </ChatRow>
   );
 }
@@ -200,6 +201,8 @@ function Composer({ id, draft, onSent }: { id: string; draft: React.RefObject<Dr
     try {
       onSent();
       await ask(id, { text, ...(image ? { image } : {}) });
+      // 送っている間にしおりへ移ると、この部品はもう無い。書きかけの控えも直に空にしないと、送った文が入力欄に戻る。
+      draft.current = { text: "" };
       setText("");
       setImage(undefined);
     } catch (x) { toast(message(x), "warn"); }

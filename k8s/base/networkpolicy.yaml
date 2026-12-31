@@ -49,6 +49,13 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
+    # atelier の agent-runner (nuage-cluster の nix/hosts/atelier/agent-runner.nix)
+    - toCIDR:
+        - 10.20.1.52/32
+      toPorts:
+        - ports:
+            - port: "8850"
+              protocol: TCP
     # 投稿されたリンクを開くため
     - toCIDRSet:
         - cidr: 0.0.0.0/0

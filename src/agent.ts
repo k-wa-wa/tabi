@@ -5,6 +5,7 @@ import type { Config } from "./config.ts";
 import { z } from "zod";
 import { checkTool, KnownUrls, READ_TOOL, SEARCH_TOOL } from "./guard.ts";
 import { read, search } from "./research.ts";
+import { runRemote, type Runner } from "./runner.ts";
 
 export type Progress = { activity?: string; text?: string };
 export type Task = {
@@ -30,7 +31,7 @@ const SYSTEM = `あなたは、友人や家族のグループ旅行を手伝う�
 
 # 投稿への応え方
 1 つのチャットに、情報も質問も届く。内容を見て応え方を決める。両方を含むなら、どちらにも応える。
-- 情報（予約メール、決定事項、気になる場所のリンクなど）: 内容を記録に取り込み、要点を短く返す。画像（予約画面の写しなど）が付いていれば Read で開いて読み取る。リンクがあればページを読み、どんな所か、営業時間・定休日・料金・場所、この旅程に組み込めるかを答える。旅程がすでにあり、確定した予約なら旅程にも反映する。
+- 情報（予約メール、決定事項、気になる場所のリンクなど）: 内容を記録に取り込み、要点を短く返す。画像（予約画面の写しなど）が付いていれば開いて読み取る。リンクがあればページを読み、どんな所か、営業時間・定休日・料金・場所、この旅程に組み込めるかを答える。旅程がすでにあり、確定した予約なら旅程にも反映する。
 - 旅程の依頼や質問: 記録を読んでから答える。旅程を作る・直すときは itinerary.md を更新し、返答では要点と判断が要る点だけを伝える。
 - 相づちや参加者どうしの会話: 一言だけ返す。旅行に関わることが含まれていれば記録する。
 
@@ -39,13 +40,14 @@ const SYSTEM = `あなたは、友人や家族のグループ旅行を手伝う�
 - 検索は一度に 3〜5 通りの言葉で行う。正式名称と通称、地名と目的の組み合わせ、「公式」「営業時間」「料金」「時刻表」、英語名などに言い換える。
 - 抜粋だけで答えない。検索結果に付く本文に答えが無ければ、有望なページを 2〜4 つまとめて読む。公式サイトを優先し、大事な数字は別のページでも確かめる。食い違うときは新しい方か公式を採り、違いがあることを伝える。
 - 開けない、載っていない、古いときは、そこで止めない。「site:公式のドメイン 料金」のように下のページを探し、観光協会・交通会社・予約サイト・地図や口コミのサイトも当たる。
-- 店や場所の候補を頼まれたら、条件に合うものを 3 つほど、選んだ理由・営業時間・場所と一緒に挙げる。旅程の日に開いているかも確かめる。
+- 店や場所の候補を頼まれたら、条件に合うものを 3 つほど、旅程の日に開いているかを確かめて挙げる。営業時間・場所・電話番号などの詳しいことは記録に書く。
 - 「分からない」と書いてよいのは、言葉と情報源を変えて 3 回以上調べた後だけである。そのときも、分かった範囲と一番近い情報、確かめる先（電話番号や公式ページ）を伝える。
 - 開けるのは、参加者が投稿したリンクと、検索で見つかったページだけである。
 
 # 答え方
-- 調べたことには出典のリンクを付ける。
-- スマホで読む。結論から、短く、です・ます調で書く。しおりは別の画面で見られるので、旅程の全体を返答に書き写さない。旅程を作った・直したときは、変えた点と、決めてほしいことだけを数行で書く。感嘆符・絵文字・【】・前置きは使わない。最後を「〜しておくとスムーズです」「ご確認ください」のような決まり文句で締めず、決めてほしいことが無ければ用件だけで終える。Markdown の表は 3 列までにする。
+- 調べたことには、一番確かな出典のリンクを 1 つ付ける (候補なら 1 件に 1 つ)。
+- スマホで読む。です・ます調で、結論だけを短く書く。ふつうは 1〜3 文、候補や一覧でも 1 件 1 行 (名前と決め手をひとつ) で、全体を 200 字以内に収める。見出しは使わない。詳しいことはしおりなどの記録に書き、返答には繰り返さない。経緯・補足・一般的な注意は省く。ただし、アレルギーや休業など、知らないと困ることは省かない。
+- しおりは別の画面で見られるので、旅程の全体を返答に書き写さない。旅程を作った・直したときは、変えた点と、決めてほしいことだけを数行で書く。感嘆符・絵文字・【】・前置きは使わない。最後を「〜しておくとスムーズです」「ご確認ください」のような決まり文句で締めず、決めてほしいことが無ければ用件だけで終える。確かめるのは、それが無いと先に進めないことだけにし、多くても 2 つにする。同じことを繰り返し聞かない。Markdown の表は 3 列までにする。
 - ツールの使い方や作業の過程、ファイル名には触れない。旅程は「しおり」と呼ぶ。
 - 予約や支払いは代行できない。できたように書かない。
 
@@ -68,8 +70,8 @@ const webServer = (base: string, urls: KnownUrls, opened = new Set<string>()) =>
 
 const label = (tool: string, input: unknown): string => {
   const i = (input ?? {}) as { urls?: string[]; queries?: string[] };
-  if (tool === READ_TOOL) return `${[...new Set(i.urls?.map((u) => URL.parse(u)?.hostname ?? "ページ"))].join("、")} を読んでいます`;
-  if (tool === SEARCH_TOOL) return `${i.queries?.map((q) => `「${q}」`).join("")}を検索しています`;
+  if (tool === READ_TOOL) return `読んでいます: ${[...new Set(i.urls?.map((u) => URL.parse(u)?.hostname ?? "ページ"))].join("、")}`;
+  if (tool === SEARCH_TOOL) return `検索中: ${i.queries?.join("、")}`;
   if (tool === "Write" || tool === "Edit") return "記録をまとめています";
   return "これまでの記録を確認しています";
 };
@@ -81,6 +83,7 @@ export function createAgent(cfg: Config): Agent {
     const urls = new KnownUrls();
     for (const s of sources) urls.add(s);
     await mkdir(configDir, { recursive: true });
+    if (!(await readFile(cfg.llmTokenFile, "utf8").catch(() => "")).trim()) throw new Error("AI の接続情報がまだありません");
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     let stderr = "";
@@ -160,19 +163,28 @@ export function createAgent(cfg: Config): Agent {
     }
   };
 
+  const remote = async (runner: Runner, dir: string, { prompt, sources }: Task, onProgress: (p: Progress) => void): Promise<string> => {
+    const start = Date.now();
+    const reply = await runRemote(runner, dir, SYSTEM, prompt, sources, onProgress, AbortSignal.timeout(TIMEOUT_MS));
+    console.log(`[agent] model=agent-runner ms=${Date.now() - start}`);
+    return reply;
+  };
+
   /**
    * 接続先は呼び出しの途中では替えず、1 件ごとに最初からやり直す。
    * 途中で替えると、前のモデルが作った履歴を次のモデルが受け付けないことがあるためである。
    */
   return async (task, onProgress) => {
-    if (!(await readFile(cfg.llmTokenFile, "utf8").catch(() => "")).trim()) throw new Error("AI の接続情報がまだありません");
     const errors: string[] = [];
-    for (const [i, model] of cfg.models.entries()) {
+    const { runner } = cfg;
+    const attempts = cfg.models.map((model) => ({ model, go: (dir: string) => run(model, dir, task, onProgress) }));
+    if (runner) attempts.unshift({ model: "agent-runner", go: (dir) => remote(runner, dir, task, onProgress) });
+    for (const [i, { model, go }] of attempts.entries()) {
       if (i > 0) onProgress({ activity: "別の AI に切り替えています" });
       // 失敗した回が書きかけた記録を引き継がないよう、毎回新しい写しで始める。
       const dir = await task.stage();
       try {
-        return await run(model, dir, task, onProgress);
+        return await go(dir);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         console.error(`[agent] model=${model} 失敗: ${msg}`);

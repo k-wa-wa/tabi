@@ -62,3 +62,8 @@ body { line-break: strict; }
 .nui-button[data-block="true"] { height: 44px; }
 .nui-field-label { white-space: normal; }
 .nui-empty { border: 0; }
+
+/* 途中経過は 1 つだけ見せ、次のものに入れ替える。 */
+.work .step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: step 0.35s ease-out; }
+@keyframes step { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .work .step { animation: none; } }
