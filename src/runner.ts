@@ -26,13 +26,13 @@ const isRecord = (p: string) => /^(?:[^./\\\0][^/\\\0]*\/)*[^./\\\0][^/\\\0]*\.m
 const list = async (dir: string) => (await readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(dir.length + 1));
 
 /** 記録の写しを agent-runner に渡し、直ったものを写しに戻す。 */
-export async function runRemote(r: Runner, dir: string, instructions: string, prompt: string, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<string> {
+export async function runRemote(r: Runner, dir: string, instructions: string, prompt: string, sources: string[], onProgress: (p: Progress) => void, signal: AbortSignal): Promise<string> {
   const paths = await list(dir);
   const files = await Promise.all(paths.map(async (path) => ({ path, content: (await readFile(join(dir, path))).toString("base64") })));
   const token = (await readFile(r.tokenFile, "utf8")).trim();
   const res = await fetch(`${r.url}/v1/runs`, {
     method: "POST", signal, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ instructions, prompt, files }),
+    body: JSON.stringify({ instructions, prompt, sources, files }),
   });
   if (!res.ok) throw new Error(`agent-runner が応じない: HTTP ${res.status} ${((await res.json().catch(() => ({}))) as { error?: string }).error ?? ""}`);
   let step = -1;

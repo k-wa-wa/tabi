@@ -27,7 +27,7 @@ async function setup(events: object[], status = 200) {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const progress: Progress[] = [];
-  const go = () => runRemote({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, tokenFile: join(root, "token") }, dir, "決まり", "質問", (p) => progress.push(p), AbortSignal.timeout(5000)).finally(() => server.close());
+  const go = () => runRemote({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, tokenFile: join(root, "token") }, dir, "決まり", "質問", ["https://a.example/"], (p) => progress.push(p), AbortSignal.timeout(5000)).finally(() => server.close());
   return { root, dir, go, progress, got: () => got };
 }
 
@@ -39,6 +39,7 @@ test("記録を渡し、直った Markdown だけを写しに戻す", async () =
   ]);
   assert.equal(await s.go(), "しおり に入れました。[公式](https://a.example/)");
   assert.equal(s.got().auth, "Bearer t");
+  assert.deepEqual(s.got().sources, ["https://a.example/"]);
   assert.deepEqual(s.got().files.map((f: { path: string }) => f.path).sort(), ["images/a.jpg", "itinerary.md", "old.md"]);
   assert.deepEqual(s.progress, [{ activity: "検索中: 兼六園 時間" }, { text: "調べ" }, { text: "開いて" }, { text: "開いています" }]);
   assert.deepEqual((await readdir(s.dir)).sort(), ["images", "itinerary.md", "memo"]);

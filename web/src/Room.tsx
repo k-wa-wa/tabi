@@ -201,6 +201,8 @@ function Composer({ id, draft, onSent }: { id: string; draft: React.RefObject<Dr
     try {
       onSent();
       await ask(id, { text, ...(image ? { image } : {}) });
+      // 送っている間にしおりへ移ると、この部品はもう無い。書きかけの控えも直に空にしないと、送った文が入力欄に戻る。
+      draft.current = { text: "" };
       setText("");
       setImage(undefined);
     } catch (x) { toast(message(x), "warn"); }

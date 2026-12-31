@@ -24,13 +24,19 @@ export function Home() {
 export function Join({ ticket }: { ticket: string }) {
   const [last, setLast] = useState<string>();
   const [error, setError] = useState("");
+  const [joined, setJoined] = useState(false);
   const [wrong, setWrong] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api<{ joined: string | null; name: string }>("/ticket", { ticket }).then(
-      ({ joined, name }) => (joined ? location.replace(`${BASE}/r/${joined}`) : setLast(name)), (e) => setError(message(e)));
+      ({ joined, name }) => (joined ? location.replace(`${BASE}/r/${joined}`) : setLast(name)),
+      async (e) => {
+        // 参加済みの人が、前にもらったリンクから開き直すこともある。
+        setJoined(await api<Me>("/me").then((me) => me.rooms.length > 0, () => false));
+        setError(message(e));
+      });
   }, [ticket]);
-  if (error) return <Failed error={error} />;
+  if (error) return <Failed error={error} home={joined} />;
   if (last === undefined) return <LoadingState fill />;
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -62,11 +68,12 @@ export function Join({ ticket }: { ticket: string }) {
   );
 }
 
-export function Failed({ error }: { error: string }) {
+export function Failed({ error, home = false }: { error: string; home?: boolean }) {
   return (
     <div className="entry">
       <Alert title="開けませんでした">{error}</Alert>
-      <Button block onClick={() => location.reload()}>読み込み直す</Button>
+      {home ? <Button variant="primary" block onClick={() => location.assign(`${BASE}/`)}>参加中の旅行を開く</Button>
+        : <Button block onClick={() => location.reload()}>読み込み直す</Button>}
     </div>
   );
 }
