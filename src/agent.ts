@@ -5,6 +5,7 @@ import type { Config } from "./config.ts";
 import { z } from "zod";
 import { checkTool, KnownUrls, READ_TOOL, SEARCH_TOOL } from "./guard.ts";
 import { read, search } from "./research.ts";
+import { runRemote, type Runner } from "./runner.ts";
 
 export type Progress = { activity?: string; text?: string };
 export type Task = {
@@ -30,7 +31,7 @@ const SYSTEM = `あなたは、友人や家族のグループ旅行を手伝う�
 
 # 投稿への応え方
 1 つのチャットに、情報も質問も届く。内容を見て応え方を決める。両方を含むなら、どちらにも応える。
-- 情報（予約メール、決定事項、気になる場所のリンクなど）: 内容を記録に取り込み、要点を短く返す。画像（予約画面の写しなど）が付いていれば Read で開いて読み取る。リンクがあればページを読み、どんな所か、営業時間・定休日・料金・場所、この旅程に組み込めるかを答える。旅程がすでにあり、確定した予約なら旅程にも反映する。
+- 情報（予約メール、決定事項、気になる場所のリンクなど）: 内容を記録に取り込み、要点を短く返す。画像（予約画面の写しなど）が付いていれば開いて読み取る。リンクがあればページを読み、どんな所か、営業時間・定休日・料金・場所、この旅程に組み込めるかを答える。旅程がすでにあり、確定した予約なら旅程にも反映する。
 - 旅程の依頼や質問: 記録を読んでから答える。旅程を作る・直すときは itinerary.md を更新し、返答では要点と判断が要る点だけを伝える。
 - 相づちや参加者どうしの会話: 一言だけ返す。旅行に関わることが含まれていれば記録する。
 
@@ -45,7 +46,7 @@ const SYSTEM = `あなたは、友人や家族のグループ旅行を手伝う�
 
 # 答え方
 - 調べたことには出典のリンクを付ける。
-- スマホで読む。結論から、短く、です・ます調で書く。しおりは別の画面で見られるので、旅程の全体を返答に書き写さない。旅程を作った・直したときは、変えた点と、決めてほしいことだけを数行で書く。感嘆符・絵文字・【】・前置きは使わない。最後を「〜しておくとスムーズです」「ご確認ください」のような決まり文句で締めず、決めてほしいことが無ければ用件だけで終える。Markdown の表は 3 列までにする。
+- スマホで読む。結論から、短く、です・ます調で書く。しおりは別の画面で見られるので、旅程の全体を返答に書き写さない。旅程を作った・直したときは、変えた点と、決めてほしいことだけを数行で書く。感嘆符・絵文字・【】・前置きは使わない。最後を「〜しておくとスムーズです」「ご確認ください」のような決まり文句で締めず、決めてほしいことが無ければ用件だけで終える。確かめるのは、それが無いと先に進めないことだけにし、多くても 2 つにする。同じことを繰り返し聞かない。Markdown の表は 3 列までにする。
 - ツールの使い方や作業の過程、ファイル名には触れない。旅程は「しおり」と呼ぶ。
 - 予約や支払いは代行できない。できたように書かない。
 
@@ -68,8 +69,8 @@ const webServer = (base: string, urls: KnownUrls, opened = new Set<string>()) =>
 
 const label = (tool: string, input: unknown): string => {
   const i = (input ?? {}) as { urls?: string[]; queries?: string[] };
-  if (tool === READ_TOOL) return `${[...new Set(i.urls?.map((u) => URL.parse(u)?.hostname ?? "ページ"))].join("、")} を読んでいます`;
-  if (tool === SEARCH_TOOL) return `${i.queries?.map((q) => `「${q}」`).join("")}を検索しています`;
+  if (tool === READ_TOOL) return `読んでいます: ${[...new Set(i.urls?.map((u) => URL.parse(u)?.hostname ?? "ページ"))].join("、")}`;
+  if (tool === SEARCH_TOOL) return `検索中: ${i.queries?.join("、")}`;
   if (tool === "Write" || tool === "Edit") return "記録をまとめています";
   return "これまでの記録を確認しています";
 };
@@ -81,6 +82,7 @@ export function createAgent(cfg: Config): Agent {
     const urls = new KnownUrls();
     for (const s of sources) urls.add(s);
     await mkdir(configDir, { recursive: true });
+    if (!(await readFile(cfg.llmTokenFile, "utf8").catch(() => "")).trim()) throw new Error("AI の接続情報がまだありません");
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     let stderr = "";
@@ -160,19 +162,28 @@ export function createAgent(cfg: Config): Agent {
     }
   };
 
+  const remote = async (runner: Runner, dir: string, { prompt }: Task, onProgress: (p: Progress) => void): Promise<string> => {
+    const start = Date.now();
+    const reply = await runRemote(runner, dir, SYSTEM, prompt, onProgress, AbortSignal.timeout(TIMEOUT_MS));
+    console.log(`[agent] model=agent-runner ms=${Date.now() - start}`);
+    return reply;
+  };
+
   /**
    * 接続先は呼び出しの途中では替えず、1 件ごとに最初からやり直す。
    * 途中で替えると、前のモデルが作った履歴を次のモデルが受け付けないことがあるためである。
    */
   return async (task, onProgress) => {
-    if (!(await readFile(cfg.llmTokenFile, "utf8").catch(() => "")).trim()) throw new Error("AI の接続情報がまだありません");
     const errors: string[] = [];
-    for (const [i, model] of cfg.models.entries()) {
+    const { runner } = cfg;
+    const attempts = cfg.models.map((model) => ({ model, go: (dir: string) => run(model, dir, task, onProgress) }));
+    if (runner) attempts.unshift({ model: "agent-runner", go: (dir) => remote(runner, dir, task, onProgress) });
+    for (const [i, { model, go }] of attempts.entries()) {
       if (i > 0) onProgress({ activity: "別の AI に切り替えています" });
       // 失敗した回が書きかけた記録を引き継がないよう、毎回新しい写しで始める。
       const dir = await task.stage();
       try {
-        return await run(model, dir, task, onProgress);
+        return await go(dir);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         console.error(`[agent] model=${model} 失敗: ${msg}`);

@@ -71,6 +71,11 @@ spec:
             # nuage-cluster の manifests/apps/litellm/base/config.yaml にある名前と揃える
             - name: AGENT_MODELS
               value: "tabi/gemini,tabi/sakura-2,tabi/sakura"
+            # atelier で動く agy。1 番手として使い、応じなければ AGENT_MODELS に替える
+            - name: RUNNER_URL
+              value: "http://agent-runner.external-service.svc.cluster.local:8850"
+            - name: RUNNER_TOKEN_FILE
+              value: "/var/run/spiffe-jwt/agent-runner.jwt"
             - name: SEARXNG_URL
               value: "http://searxng.searxng.svc.cluster.local:8080"
           volumeMounts:

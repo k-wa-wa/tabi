@@ -171,10 +171,11 @@ function Reply({ room, item, progress }: { room: string; item: Item; progress?: 
       </ChatRow>
     );
   }
+  const step = item.status === "queued" ? "順番を待っています" : progress?.text ? "書いています" : (progress?.activity ?? "考えています");
   return (
     <ChatRow {...ai}>
       {progress?.text && <Markdown body={progress.text} />}
-      <p className="work"><Spinner size={20} />{item.status === "queued" ? "順番を待っています" : progress?.text ? "書いています" : (progress?.activity ?? "考えています")}</p>
+      <p className="work"><Spinner size={20} /><span key={step} className="step">{step}</span></p>
     </ChatRow>
   );
 }
