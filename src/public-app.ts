@@ -41,6 +41,8 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
   const secure = cfg.publicUrl.startsWith("https:");
 
   const mine = (c: Context) => sessions.get(getCookie(c, COOKIE));
+  const remember = (c: Context, sid: string) =>
+    setCookie(c, COOKIE, sid, { httpOnly: true, secure, sameSite: "Lax", path: cfg.basePath, maxAge: SESSION_DAYS * 86400 });
   const member = (c: Context): { room: Room; name: string } | null => {
     const room = rooms.get(c.req.param("id") ?? "");
     const name = room && mine(c)[room.id];
@@ -49,7 +51,10 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
   const outsider = (c: Context) => c.json({ error: "このルームに入っていません" }, 403);
   const expired = (c: Context) => c.json({ error: "この QR コードは期限が切れています。ホストに新しいものをもらってください" }, 410);
 
-  app.get("/api/me", (c) => {
+  // どの画面を開いても最初に呼ばれるので、ここでログインの期限を延ばす。
+  app.get("/api/me", async (c) => {
+    const sid = getCookie(c, COOKIE);
+    if (sid && await sessions.renew(sid)) remember(c, sid);
     const s = mine(c);
     return c.json({ rooms: rooms.list().filter((r) => s[r.id]).map((r) => ({ id: r.id, name: r.name, members: r.members })) });
   });
@@ -58,7 +63,9 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
   app.post("/api/ticket", async (c) => {
     const room = rooms.byTicket(str((await body(c)).ticket, 100) ?? "");
     if (!room) return expired(c);
-    return c.json({ joined: mine(c)[room.id] ? room.id : null });
+    const s = mine(c);
+    // 前の旅行で使った名前を、入力欄に入れておく。
+    return c.json({ joined: s[room.id] ? room.id : null, name: Object.values(s).at(-1) ?? "" });
   });
 
   app.post("/api/join", async (c) => {
@@ -75,7 +82,7 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     if (room.members.includes(name) && b.again !== true) return c.json({ taken: true });
     await rooms.join(room, name);
     const sid = await sessions.enter(getCookie(c, COOKIE), room.id, name);
-    setCookie(c, COOKIE, sid, { httpOnly: true, secure, sameSite: "Lax", path: cfg.basePath, maxAge: SESSION_DAYS * 86400 });
+    remember(c, sid);
     return c.json({ id: room.id });
   });
 

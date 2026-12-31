@@ -28,7 +28,8 @@ class Store<T> {
 
 const DAY = 86400_000;
 /** 期限は Cookie とサーバーの両方で切る。漏れた Cookie をいつまでも使えないようにする。 */
-export const SESSION_DAYS = 180;
+/** 参加者の期限は開くたびに延ばすので、使い続ける限り切れない。400 日はブラウザが Cookie に許す最長である。 */
+export const SESSION_DAYS = 400;
 export const ADMIN_SESSION_DAYS = 90;
 
 /** 参加者の端末ごとの状態。入っているルームと、そこでの名前を持つ。 */
@@ -43,6 +44,15 @@ export class Sessions {
   #live(sid: string | undefined) {
     const s = sid && Object.hasOwn(this.#store.value, sid) ? this.#store.value[sid] : undefined;
     return s && s.expires > Date.now() ? s : undefined;
+  }
+  /** 期限を今日から数え直す。書き込みを減らすため 1 日に 1 回までとし、延ばしたときだけ true を返す。 */
+  async renew(sid: string | undefined): Promise<boolean> {
+    const s = this.#live(sid);
+    const expires = Date.now() + SESSION_DAYS * DAY;
+    if (!s || expires - s.expires < DAY) return false;
+    s.expires = expires;
+    await this.#store.save();
+    return true;
   }
   async enter(sid: string | undefined, roomId: string, name: string): Promise<string> {
     const all = this.#store.value;

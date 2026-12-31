@@ -22,16 +22,16 @@ export function Home() {
 }
 
 export function Join({ ticket }: { ticket: string }) {
-  const [ready, setReady] = useState(false);
+  const [last, setLast] = useState<string>();
   const [error, setError] = useState("");
   const [wrong, setWrong] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api<{ joined: string | null }>("/ticket", { ticket }).then(
-      ({ joined }) => (joined ? location.replace(`${BASE}/r/${joined}`) : setReady(true)), (e) => setError(message(e)));
+    api<{ joined: string | null; name: string }>("/ticket", { ticket }).then(
+      ({ joined, name }) => (joined ? location.replace(`${BASE}/r/${joined}`) : setLast(name)), (e) => setError(message(e)));
   }, [ticket]);
   if (error) return <Failed error={error} />;
-  if (!ready) return <LoadingState fill />;
+  if (last === undefined) return <LoadingState fill />;
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setBusy(true);
@@ -54,7 +54,7 @@ export function Join({ ticket }: { ticket: string }) {
     <Page title="旅行に参加する" titleAs="h1">
       <form className="entry" onSubmit={submit}>
         <TextField label="ホストに聞いた合言葉" name="passphrase" required maxLength={100} autoComplete="off" autoCapitalize="none" />
-        <TextField label="名前" name="name" required maxLength={20} autoComplete="nickname" />
+        <TextField label="名前" name="name" defaultValue={last} required maxLength={20} autoComplete="nickname" />
         {wrong && <Alert>{wrong}</Alert>}
         <Button type="submit" variant="primary" block loading={busy}>参加する</Button>
       </form>

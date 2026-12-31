@@ -44,9 +44,10 @@ async function setup() {
     const type = res.headers.get("content-type") ?? "";
     return { status: res.status, type, cookie: res.headers.get("set-cookie")?.split(";")[0] ?? cookie, json: type.includes("json") ? await res.json() as any : null };
   };
+  const sessions = new Sessions(dataDir);
   return {
-    dataDir, rooms, maxActive: () => maxActive,
-    pub: caller(createPublicApp(cfg, rooms, new Sessions(dataDir)), "/tabi"),
+    dataDir, rooms, sessions, maxActive: () => maxActive,
+    pub: caller(createPublicApp(cfg, rooms, sessions), "/tabi"),
     root: caller(createPublicApp(cfg, rooms, new Sessions(dataDir)), ""),
     adm: caller(createAdminApp(cfg, rooms, new Admin(dataDir)), ""),
   };
@@ -85,7 +86,7 @@ test("QR の一時トークンと合言葉の両方が揃うと入れる", async
   const { pub, adm, host, id, ticket, qr, rooms } = await hosted();
   assert.match(qr.url, /^https:\/\/x\.example\/tabi\/join#/);
   assert.match(qr.svg, /<svg/);
-  assert.deepEqual((await pub("/api/ticket", { ticket })).json, { joined: null });
+  assert.deepEqual((await pub("/api/ticket", { ticket })).json, { joined: null, name: "" });
   assert.equal((await pub("/api/join", { ticket: "x", passphrase: "Chura海", name: "A" })).status, 410);
   assert.equal((await pub("/api/join", { ticket, passphrase: "違う", name: "A" })).status, 403);
   const ok = await pub("/api/join", { ticket, passphrase: " ｃｈｕｒａ海 ", name: "A" });
@@ -200,6 +201,26 @@ test("セッションはサーバー側でも期限が切れる", async () => {
   await writeFile(path, JSON.stringify(all));
   await s.load();
   assert.deepEqual(s.get(sid), {});
+});
+
+test("開くたびにログインの期限が延び、次の旅行では前の名前が入る", async () => {
+  const { pub, ticket, dataDir, rooms, sessions } = await hosted();
+  const { cookie } = await pub("/api/join", { ticket, passphrase: "chura海", name: "花子" });
+  const path = join(dataDir, "sessions.json");
+  const all = JSON.parse(await readFile(path, "utf8"));
+  const sid = cookie.split("=")[1];
+  const soon = Date.now() + 86400_000;
+  all[sid].expires = soon;
+  await writeFile(path, JSON.stringify(all));
+  await sessions.load();
+  await pub("/api/me", undefined, cookie);
+  assert.ok(JSON.parse(await readFile(path, "utf8"))[sid].expires > soon + 390 * 86400_000);
+  assert.equal(await sessions.renew(sid), false, "続けて開いても書き直さない");
+  assert.equal(await sessions.renew("x"), false);
+
+  const next = await rooms.create("次の旅行", "chura海");
+  const { token } = await rooms.ticket(next, true);
+  assert.deepEqual((await pub("/api/ticket", { ticket: token }, cookie)).json, { joined: null, name: "花子" });
 });
 
 test("溜まった途中経過は最新だけが残る", () => {
