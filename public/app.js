@@ -142,13 +142,16 @@ function roomPage(id) {
       tabs[n].setAttribute("aria-selected", n === k);
     }
     tabs[k].classList.remove("new");
-    if (panes[k].scroll) toEnd(panes[k]);
   }
-  function toEnd(p) { p.scroll.scrollTop = p.scroll.scrollHeight; }
 
   function talkPane(name, placeholder) {
     const list = h("div", { className: "list" });
     const scroll = h("div", { className: "scroll" }, list);
+    // 返答の続きや、後から読み込まれる画像で伸びても、最後の投稿を見せ続ける。
+    let stick = true;
+    const toEnd = () => { stick = true; scroll.scrollTop = scroll.scrollHeight; };
+    scroll.addEventListener("scroll", () => { if (scroll.clientHeight) stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 120; });
+    new ResizeObserver(() => { if (stick) toEnd(); }).observe(list);
     const input = h("textarea", { rows: 1, placeholder, "aria-label": placeholder, maxLength: 50000 });
     const btn = h("button", { className: "send", "aria-label": "送る", html: ICON.send });
     const err = h("p", { className: "banner", role: "alert", hidden: true });
@@ -192,7 +195,7 @@ function roomPage(id) {
     }, pick, file, input, btn);
     // 送信は Ctrl/⌘ + Enter。Enter だけで送ると、変換の確定や改行と衝突する。
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) f.requestSubmit(); });
-    return { el: h("section", { className: "pane" }, h("h2", {}, name), scroll, err, preview, f), list, scroll, input, fit };
+    return { el: h("section", { className: "pane" }, h("h2", {}, name), scroll, err, preview, f), list, toEnd };
   }
 
   function drawAll() {
@@ -201,7 +204,7 @@ function roomPage(id) {
       h("p", {}, "予約メール、写真、行きたい場所のリンク、質問。AI が調べて答え、しおりにまとめます。")));
     nodes.clear();
     for (const i of state.items) drawItem(i);
-    toEnd(p);
+    p.toEnd();
   }
 
   /** 旅程作りはだれもが最初に頼むことなので、文章を考えなくても 1 回押せば始まるようにする。 */
@@ -216,13 +219,12 @@ function roomPage(id) {
 
   function drawItem(item) {
     const p = panes.chat;
-    const stick = p.scroll.scrollHeight - p.scroll.scrollTop - p.scroll.clientHeight < 120;
     p.list.querySelector(".empty")?.remove();
     const el = said(item);
     const old = nodes.get(item.id);
     if (old) old.replaceWith(el); else p.list.append(el);
     nodes.set(item.id, el);
-    if (stick || (!old && item.author === state.me)) toEnd(p);
+    if (!old && item.author === state.me) p.toEnd();
   }
 
   const time = (iso) => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
