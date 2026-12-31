@@ -62,9 +62,7 @@ export function createAdminApp(cfg: Config, rooms: Rooms, admin: Admin): Hono {
   app.post("/api/rooms/:id/ticket", async (c) => {
     const room = rooms.get(c.req.param("id"));
     if (!room) return c.json({ error: "ルームがありません" }, 404);
-    const { hours } = await body(c);
-    if (hours !== 1 && hours !== 24) return c.json({ error: "有効期間が不正です" }, 400);
-    const ticket = await rooms.issueTicket(room, hours);
+    const ticket = await rooms.ticket(room, (await body(c)).renew === true);
     // トークンは # の後ろに置く。サーバーや Cloudflare のログに残さないためである。
     const url = `${cfg.publicUrl}/join#${ticket.token}`;
     return c.json({ url, expiresAt: ticket.expiresAt, svg: await QRCode.toString(url, { type: "svg", errorCorrectionLevel: "M", margin: 2 }) });
