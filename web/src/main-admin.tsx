@@ -54,7 +54,7 @@ function Admin() {
     <Page title="旅行" titleAs="h1">
       <div className="entry">
         <ListSection>{rooms.map((r) => <ListItem key={r.id} title={r.name} subtitle={r.members.join("、") || "まだ誰もいません"} chevron onClick={() => setAt(r.id)} />)}</ListSection>
-        <Button variant="primary" block icon={<Plus size={20} />} onClick={() => setAt("new")}>旅行を作る</Button>
+        <Button variant="primary" block icon={<Plus size={18} />} onClick={() => setAt("new")}>旅行を作る</Button>
       </div>
     </Page>
   );
@@ -80,9 +80,9 @@ function Invite({ room, onBack }: { room: Room; onBack: () => void }) {
         <div className="entry">
           <div className="invite">
             <div className="qr" role="img" aria-label="参加用の QR コード" dangerouslySetInnerHTML={{ __html: ticket.svg }} />
-            <p className="pass"><Key size={20} />合言葉<b>{room.passphrase}</b></p>
+            <p className="pass"><Key size={18} />合言葉<b>{room.passphrase}</b></p>
           </div>
-          <Button variant="primary" block icon={<Share size={20} />} onClick={() => void share(ticket.url)}>リンクを送る</Button>
+          <Button variant="primary" block icon={<Share size={18} />} onClick={() => void share(ticket.url)}>リンクを送る</Button>
           <Button block onClick={() => location.assign(ticket.url)}>自分も参加する</Button>
           <p className="until">{new Date(ticket.expiresAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} まで<Button variant="ghost" size="sm" onClick={renew}>QR を作り直す</Button></p>
         </div>

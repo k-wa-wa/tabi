@@ -1,3 +1,12 @@
+/* スマホで使う人が多いので、押す部品は既定（36px）より少し大きくする。書体は端末のものを使う */
+:root {
+  --font-sans: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", system-ui, sans-serif;
+  --control-height: 40px;
+  --control-height-sm: 32px;
+  --control-weight: 600;
+  --input-height: 40px;
+  --list-item-height: 52px;
+}
 .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); padding: var(--space-6); text-align: center; color: var(--muted); }
 .boot .nui-spinner { width: 24px; height: 24px; }
 .boot [hidden] { display: none; }
@@ -21,6 +30,7 @@
 .composer { display: flex; align-items: flex-end; gap: var(--space-1); }
 .composer .nui-field { flex: 1; min-width: 0; }
 .composer .nui-icon-button { flex: none; }
+.composer .nui-icon-button[data-variant="filled"] { width: 36px; height: 36px; margin: 2px; }
 .attached { display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-2); }
 .attached img { height: 56px; border-radius: var(--radius-md); }
 
@@ -49,6 +59,6 @@
 .again { margin-top: var(--space-2); }
 .reason { font-size: var(--text-xs); overflow-wrap: anywhere; }
 body { line-break: strict; }
-.nui-button[data-block="true"] { height: 48px; }
+.nui-button[data-block="true"] { height: 44px; }
 .nui-field-label { white-space: normal; }
 .nui-empty { border: 0; }

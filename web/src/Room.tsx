@@ -88,7 +88,7 @@ export function Room({ id }: { id: string }) {
   return (
     <>
       {view === "chat" ? chat({}) : guide({ ...head, headerExtra })}
-      <TabBar variant="docked" items={[tab("chat", "チャット", <MessageCircle size={22} />), tab("guide", "しおり", <BookOpen size={22} />)]} />
+      <TabBar variant="docked" items={[tab("chat", "チャット", <MessageCircle size={20} />), tab("guide", "しおり", <BookOpen size={20} />)]} />
     </>
   );
 }
@@ -216,15 +216,15 @@ function Composer({ id, draft, onSent }: { id: string; draft: React.RefObject<Dr
       {image && (
         <div className="attached">
           <img src={`data:image/jpeg;base64,${image}`} alt="付けた画像" />
-          <IconButton label="画像を外す" icon={<X size={20} />} onClick={() => setImage(undefined)} />
+          <IconButton label="画像を外す" icon={<X size={18} />} onClick={() => setImage(undefined)} />
         </div>
       )}
       <div className="composer">
-        <IconButton label="画像を付ける" icon={<Image size={20} />} disabled={busy} onClick={() => file.current?.click()} />
+        <IconButton label="画像を付ける" icon={<Image size={18} />} disabled={busy} onClick={() => file.current?.click()} />
         <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
         <TextArea aria-label="チャットに送る" placeholder="予約、リンク、質問など" value={text} readOnly={busy} maxLength={50000} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit(); }} />
-        <IconButton type="submit" variant="filled" label="送る" icon={<Send size={18} />} loading={busy} disabled={!text.trim() && !image} />
+        <IconButton type="submit" variant="filled" label="送る" icon={<Send size={16} />} loading={busy} disabled={!text.trim() && !image} />
       </div>
     </form>
   );
