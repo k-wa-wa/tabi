@@ -156,12 +156,15 @@ function roomPage(id) {
     });
     const fit = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight + 2}px`; };
     input.addEventListener("input", fit);
+    const pick = h("button", { type: "button", className: "icon-btn", "aria-label": "画像を付ける", html: ICON.image, onclick: () => file.click() });
     const f = h("form", {
       className: "composer",
       onsubmit: async (e) => {
         e.preventDefault();
         if ((!input.value.trim() && !image) || btn.disabled) return;
-        btn.disabled = true;
+        // 送信中に書き足した分を、成功時に一緒に消してしまわないようにする。
+        const lock = (on) => { btn.disabled = pick.disabled = on; input.readOnly = on; preview.inert = on; };
+        lock(true);
         err.hidden = true;
         try {
           await api(`/rooms/${id}/items`, { kind, text: input.value, ...(image ? { image } : {}) });
@@ -169,9 +172,9 @@ function roomPage(id) {
           attach(null);
           fit();
         } catch (x) { err.textContent = x.message; err.hidden = false; }
-        btn.disabled = false;
+        lock(false);
       },
-    }, h("button", { type: "button", className: "icon-btn", "aria-label": "画像を付ける", html: ICON.image, onclick: () => file.click() }), file, input, btn);
+    }, pick, file, input, btn);
     // 送信は Ctrl/⌘ + Enter。Enter だけで送ると、変換の確定や改行と衝突する。
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) f.requestSubmit(); });
     return { el: h("section", { className: "pane" }, h("h2", {}, name), scroll, err, preview, f), list, scroll, input, fit };

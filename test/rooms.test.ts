@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Hono } from "hono";
 import { createAdminApp } from "../src/admin-app.ts";
 import type { Config } from "../src/config.ts";
-import { createPublicApp } from "../src/public-app.ts";
-import { Rooms, type Item } from "../src/rooms.ts";
+import { createPublicApp, enqueue } from "../src/public-app.ts";
+import { Rooms, type Item, type Room, type RoomEvent } from "../src/rooms.ts";
 import { Admin, Sessions } from "../src/sessions.ts";
 
 async function setup() {
@@ -18,11 +18,22 @@ async function setup() {
   };
   let active = 0;
   let maxActive = 0;
-  const rooms = new Rooms(dataDir, async (dir, prompt) => {
+  const rooms = new Rooms(dataDir, async ({ prompt, stage }) => {
     maxActive = Math.max(maxActive, ++active);
     await new Promise((r) => setTimeout(r, 5));
     active--;
-    if (prompt.includes("失敗して")) throw new Error("だめ");
+    const dir = await stage();
+    const image = /画像が付いている: (\S+)/.exec(prompt)?.[1];
+    if (image) await access(join(dir, image));
+    if (prompt.includes("失敗して")) {
+      await writeFile(join(dir, "half.md"), "書きかけ");
+      throw new Error("だめ");
+    }
+    if (prompt.includes("切り替えて")) {
+      await writeFile(join(dir, "half.md"), "書きかけ");
+      await writeFile(join(await stage(), "second.md"), "2 番目");
+      return "返答";
+    }
     await writeFile(join(dir, "itinerary.md"), "# 旅");
     return "返答";
   });
@@ -119,4 +130,73 @@ test("再起動で途中だった投稿は失敗として見える", async () =>
   const again = new Rooms(dataDir, async () => "");
   await again.load();
   assert.equal(again.get(room.id)!.items[0].status, "failed");
+});
+
+const settle = async (room: Room) => {
+  while (room.items.some((i) => i.status === "queued" || i.status === "running")) await new Promise((r) => setTimeout(r, 5));
+};
+
+test("失敗した回の書きかけは残らず、成功した写しだけが記録になる", async () => {
+  const { rooms, dataDir } = await setup();
+  const room = await rooms.create("x", "abcd");
+  const jpeg = Buffer.from("ffd8ff", "hex");
+  await rooms.add(room, "post", "A", "予約", jpeg);
+  await rooms.add(room, "chat", "A", "失敗して");
+  await rooms.add(room, "chat", "A", "切り替えて");
+  await settle(room);
+  assert.deepEqual((await rooms.files(room.id)).map((f) => f.name), ["itinerary.md", "second.md"]);
+  assert.deepEqual((await readdir(join(dataDir, "rooms", room.id))).sort(), ["images", "room.json", "trip"]);
+  assert.deepEqual((await readdir(join(dataDir, "rooms", room.id, "trip"))).sort(), ["itinerary.md", "second.md"]);
+});
+
+test("入れ替えや作成の途中で落ちても、次の起動で記録が戻る", async () => {
+  const { rooms, dataDir } = await setup();
+  const room = await rooms.create("x", "abcd");
+  await rooms.add(room, "chat", "A", "a");
+  await settle(room);
+  await new Promise((r) => setTimeout(r, 50));
+  const dir = join(dataDir, "rooms", room.id);
+  await rename(join(dir, "trip"), join(dir, "trip.old"));
+  await mkdir(join(dir, "work-zzz"));
+  await mkdir(join(dataDir, "rooms", "half", "trip"), { recursive: true });
+  const again = new Rooms(dataDir, async () => "");
+  await again.load();
+  assert.deepEqual(again.list().map((r) => r.id), [room.id]);
+  assert.equal((await again.files(room.id))[0].body, "# 旅");
+  assert.deepEqual((await readdir(dir)).sort(), ["room.json", "trip"]);
+});
+
+test("1 日の上限は、同時の画像投稿でも再実行でも超えない", async () => {
+  const { rooms } = await setup();
+  const room = await rooms.create("x", "abcd");
+  room.runs = Array.from({ length: 198 }, () => Date.now());
+  const jpeg = Buffer.from("ffd8ff", "hex");
+  const got = await Promise.allSettled([1, 2, 3, 4].map(() => rooms.add(room, "chat", "A", "失敗して", jpeg)));
+  assert.equal(got.filter((r) => r.status === "fulfilled").length, 2);
+  await settle(room);
+  await assert.rejects(rooms.retry(room, room.items[0].id), /上限/);
+  assert.equal(room.items[0].status, "failed");
+});
+
+test("セッションはサーバー側でも期限が切れる", async () => {
+  const { pub, ticket, dataDir } = await hosted();
+  const { cookie } = await pub("/api/join", { ticket, passphrase: "chura海", name: "A" });
+  const path = join(dataDir, "sessions.json");
+  const all = JSON.parse(await readFile(path, "utf8"));
+  const sid = cookie.split("=")[1];
+  assert.equal(Object.keys(all).length, 1);
+  const s = new Sessions(dataDir);
+  await s.load();
+  assert.equal(Object.keys(s.get(sid)).length, 1);
+  all[sid].expires = Date.now() - 1;
+  await writeFile(path, JSON.stringify(all));
+  await s.load();
+  assert.deepEqual(s.get(sid), {});
+});
+
+test("溜まった途中経過は最新だけが残る", () => {
+  const q: RoomEvent[] = [];
+  for (const e of [{ activity: "検索" }, { text: "あ" }, { text: "あい" }]) enqueue(q, { type: "progress", id: "1", ...e });
+  enqueue(q, { type: "progress", id: "2", text: "別" });
+  assert.deepEqual(q.map((e) => (e.type === "progress" ? e.activity ?? e.text : "")), ["検索", "あい", "別"]);
 });

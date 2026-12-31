@@ -1,7 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Agent, Progress } from "./agent.ts";
+import { Trip, type TripFile } from "./trip.ts";
 
 export type Kind = "post" | "chat";
 export type Item = {
@@ -9,7 +10,7 @@ export type Item = {
   kind: Kind;
   author: string;
   text: string;
-  /** trip/ からの相対パス。 */
+  /** ルームのディレクトリからの相対パス。 */
   image?: string;
   at: string;
   status: "queued" | "running" | "done" | "failed";
@@ -22,11 +23,14 @@ export type Ticket = { token: string; expiresAt: string; failures: number };
 export type Room = {
   id: string; name: string; passphrase: string; ticket?: Ticket;
   createdAt: string; members: string[]; items: Item[];
+  /** AI の処理を始めた時刻（直近 24 時間分）。再実行も数える。 */
+  runs: number[];
 };
 const MAX_FAILURES = 10;
 /** 1 日に処理する件数の上限。招待リンクが漏れても AI を使い続けられないようにする。 */
-const MAX_ITEMS_PER_DAY = 200;
-export type TripFile = { name: string; body: string };
+const MAX_RUNS_PER_DAY = 200;
+/** 1 ルームに置ける画像の数。1 枚は最大 3 MB である。 */
+const MAX_IMAGES = 200;
 export type RoomEvent =
   | { type: "item"; item: Item }
   | { type: "members"; members: string[] }
@@ -48,6 +52,7 @@ export async function writeJson(path: string, value: unknown): Promise<void> {
   await rename(tmp, path);
 }
 
+/** 上限に達した。message はそのまま画面に出す。 */
 export class LimitError extends Error {}
 
 /**
@@ -70,7 +75,17 @@ export class Rooms {
   async load(): Promise<void> {
     await mkdir(this.#dir, { recursive: true });
     for (const id of await readdir(this.#dir)) {
-      const room: Room = JSON.parse(await readFile(join(this.#dir, id, "room.json"), "utf8"));
+      let json: string;
+      try {
+        json = await readFile(join(this.#dir, id, "room.json"), "utf8");
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+        // 作成の途中で落ちたルーム。1 つのために全体の起動を止めない。
+        console.error(`[room ${id}] room.json が無いので読み込まない`);
+        continue;
+      }
+      const room: Room = JSON.parse(json);
+      await this.#trip(id).recover();
       for (const i of room.items) {
         if (i.status === "queued" || i.status === "running") {
           i.status = "failed";
@@ -87,13 +102,15 @@ export class Rooms {
     const k = r.ticket;
     return k && same(k.token, t) && Date.parse(k.expiresAt) > Date.now() && k.failures < MAX_FAILURES;
   });
-  tripDir = (id: string) => join(this.#dir, id, "trip");
+  #trip = (id: string) => new Trip(join(this.#dir, id));
+  files = (id: string): Promise<TripFile[]> => this.#trip(id).files();
+  image = (id: string, path: string): Promise<Buffer> => readFile(join(this.#dir, id, path));
 
   async create(name: string, passphrase: string): Promise<Room> {
-    const room: Room = { id: token(9), name, passphrase, createdAt: new Date().toISOString(), members: [], items: [] };
-    await mkdir(this.tripDir(room.id), { recursive: true });
-    this.#rooms.set(room.id, room);
+    const room: Room = { id: token(9), name, passphrase, createdAt: new Date().toISOString(), members: [], items: [], runs: [] };
+    await this.#trip(room.id).init();
     await this.#save(room);
+    this.#rooms.set(room.id, room);
     return room;
   }
 
@@ -120,16 +137,26 @@ export class Rooms {
   }
 
   async add(room: Room, kind: Kind, author: string, text: string, jpeg?: Buffer): Promise<Item> {
-    const since = Date.now() - 86400_000;
-    if (room.items.filter((i) => Date.parse(i.at) > since).length >= MAX_ITEMS_PER_DAY) throw new LimitError();
+    if (jpeg && room.items.filter((i) => i.image).length >= MAX_IMAGES) throw new LimitError("このルームに置ける画像の上限に達しました");
+    this.#reserve(room);
     const item: Item = { id: token(9), kind, author, text, at: new Date().toISOString(), status: "queued" };
     if (jpeg) {
       item.image = `images/${item.id}.jpg`;
-      await mkdir(join(this.tripDir(room.id), "images"), { recursive: true });
-      await writeFile(join(this.tripDir(room.id), item.image), jpeg);
     }
+    // 書き込みを待つ間に届いた投稿も数えられるよう、先に並べる。
     room.items.push(item);
-    await this.#update(room, item);
+    try {
+      if (jpeg && item.image) {
+        await mkdir(join(this.#dir, room.id, "images"), { recursive: true });
+        await writeFile(join(this.#dir, room.id, item.image), jpeg);
+      }
+      await this.#save(room);
+    } catch (e) {
+      room.items.splice(room.items.indexOf(item), 1);
+      if (item.image) await rm(join(this.#dir, room.id, item.image), { force: true });
+      throw e;
+    }
+    this.#emit(room.id, { type: "item", item });
     this.#enqueue(room, item);
     return item;
   }
@@ -137,18 +164,26 @@ export class Rooms {
   async retry(room: Room, id: string): Promise<boolean> {
     const item = room.items.find((i) => i.id === id && i.status === "failed");
     if (!item) return false;
+    this.#reserve(room);
     item.status = "queued";
     delete item.error;
-    await this.#update(room, item);
+    try {
+      await this.#update(room, item);
+    } catch (e) {
+      item.status = "failed";
+      item.error = "保存できませんでした";
+      throw e;
+    }
     this.#enqueue(room, item);
     return true;
   }
 
-  async files(id: string): Promise<TripFile[]> {
-    const dir = this.tripDir(id);
-    const names = (await readdir(dir, { recursive: true })).filter((n) => n.endsWith(".md"));
-    names.sort((a, b) => Number(b === "itinerary.md") - Number(a === "itinerary.md") || a.localeCompare(b));
-    return Promise.all(names.map(async (name) => ({ name, body: await readFile(join(dir, name), "utf8") })));
+  /** 1 日の上限を確かめて 1 件分を取る。同時に届いても超えないよう、待ちを挟まない。 */
+  #reserve(room: Room): void {
+    const now = Date.now();
+    room.runs = room.runs.filter((t) => t > now - 86400_000);
+    if (room.runs.length >= MAX_RUNS_PER_DAY) throw new LimitError("今日の投稿の上限に達しました。明日また送ってください");
+    room.runs.push(now);
   }
 
   subscribe(id: string, fn: (e: RoomEvent) => void): () => void {
@@ -164,31 +199,46 @@ export class Rooms {
   }
 
   async #process(room: Room, item: Item): Promise<void> {
-    item.status = "running";
-    await this.#update(room, item);
+    const trip = this.#trip(room.id);
+    const works: string[] = [];
     let last = 0;
     try {
+      item.status = "running";
+      await this.#update(room, item);
       const prompt = buildPrompt(room, item, (await this.files(room.id)).map((f) => f.name), token(6));
-      item.reply = await this.#agent(this.tripDir(room.id), prompt, (p) => {
+      const stage = async () => {
+        works.push(await trip.stage(item.image));
+        return works.at(-1)!;
+      };
+      const reply = await this.#agent({ prompt, sources: room.items.map((i) => i.text), stage }, (p) => {
         // 本文は毎回全文を送るので、間引いても最後の 1 件で追いつく。
         if (p.activity === undefined && Date.now() - last < 120) return;
         last = Date.now();
         this.#emit(room.id, { type: "progress", id: item.id, ...p });
       });
+      const work = works.at(-1);
+      if (work) await trip.commit(work, item.image);
+      item.reply = reply;
       item.status = "done";
       item.repliedAt = new Date().toISOString();
     } catch (e) {
       console.error(`[room ${room.id}] ${item.id}`, e);
       item.status = "failed";
       item.error = e instanceof Error ? e.message : String(e);
+    } finally {
+      for (const w of works) await rm(w, { recursive: true, force: true });
     }
     await this.#update(room, item);
     this.#emit(room.id, { type: "files", files: await this.files(room.id) });
   }
 
   async #update(room: Room, item: Item): Promise<void> {
-    await this.#save(room);
-    this.#emit(room.id, { type: "item", item });
+    // 保存に失敗しても、画面には今の状態を見せる。
+    try {
+      await this.#save(room);
+    } finally {
+      this.#emit(room.id, { type: "item", item });
+    }
   }
 
   #save(room: Room): Promise<void> {

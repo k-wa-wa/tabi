@@ -26,18 +26,29 @@ class Store<T> {
   }
 }
 
+const DAY = 86400_000;
+/** 期限は Cookie とサーバーの両方で切る。漏れた Cookie をいつまでも使えないようにする。 */
+export const SESSION_DAYS = 180;
+export const ADMIN_SESSION_DAYS = 90;
+
 /** 参加者の端末ごとの状態。入っているルームと、そこでの名前を持つ。 */
 export class Sessions {
-  #store: Store<Record<string, Record<string, string>>>;
+  #store: Store<Record<string, { expires: number; rooms: Record<string, string> }>>;
   constructor(dataDir: string) {
     this.#store = new Store(join(dataDir, "sessions.json"), {});
   }
   load = () => this.#store.load();
   get = (sid: string | undefined): Record<string, string> =>
-    sid && Object.hasOwn(this.#store.value, sid) ? this.#store.value[sid] : {};
+    this.#live(sid)?.rooms ?? {};
+  #live(sid: string | undefined) {
+    const s = sid && Object.hasOwn(this.#store.value, sid) ? this.#store.value[sid] : undefined;
+    return s && s.expires > Date.now() ? s : undefined;
+  }
   async enter(sid: string | undefined, roomId: string, name: string): Promise<string> {
-    const id = sid && Object.hasOwn(this.#store.value, sid) ? sid : randomBytes(24).toString("base64url");
-    (this.#store.value[id] ??= {})[roomId] = name;
+    const all = this.#store.value;
+    for (const k of Object.keys(all)) if (all[k].expires <= Date.now()) delete all[k];
+    const id = sid && this.#live(sid) ? sid : randomBytes(24).toString("base64url");
+    all[id] = { expires: Date.now() + SESSION_DAYS * DAY, rooms: { ...all[id]?.rooms, [roomId]: name } };
     await this.#store.save();
     return id;
   }
@@ -47,7 +58,7 @@ const derive = promisify(scrypt) as (p: string, salt: string, len: number) => Pr
 
 /** ホストの認証。合言葉は最初に admin 画面を開いた人が決める（admin 画面は LAN と Tailscale からだけ届く）。 */
 export class Admin {
-  #store: Store<{ salt?: string; hash?: string; sessions: string[] }>;
+  #store: Store<{ salt?: string; hash?: string; sessions: { sid: string; expires: number }[] }>;
   constructor(dataDir: string) {
     this.#store = new Store(join(dataDir, "admin.json"), { sessions: [] });
   }
@@ -55,7 +66,7 @@ export class Admin {
   get configured(): boolean {
     return this.#store.value.hash !== undefined;
   }
-  has = (sid: string | undefined): boolean => !!sid && this.#store.value.sessions.includes(sid);
+  has = (sid: string | undefined): boolean => !!sid && this.#store.value.sessions.some((s) => s.sid === sid && s.expires > Date.now());
   async setup(passcode: string): Promise<string | null> {
     if (this.configured) return null;
     const salt = randomBytes(16).toString("hex");
@@ -71,7 +82,7 @@ export class Admin {
   }
   async #open(): Promise<string> {
     const sid = randomBytes(24).toString("base64url");
-    this.#store.value.sessions = [...this.#store.value.sessions, sid].slice(-20);
+    this.#store.value.sessions = [...this.#store.value.sessions, { sid, expires: Date.now() + ADMIN_SESSION_DAYS * DAY }].slice(-20);
     await this.#store.save();
     return sid;
   }

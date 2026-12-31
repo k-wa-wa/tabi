@@ -1,12 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import type { Config } from "./config.ts";
-import { LimitError, type Room, type RoomEvent, type Rooms } from "./rooms.ts";
-import type { Sessions } from "./sessions.ts";
+import { LimitError, type Kind, type Room, type RoomEvent, type Rooms } from "./rooms.ts";
+import { SESSION_DAYS, type Sessions } from "./sessions.ts";
 import { body, common, page, str } from "./web.ts";
 
 const COOKIE = "tabi_sid";
@@ -24,6 +22,27 @@ const ASSETS: Record<string, [string, string]> = {
   "/vendor/marked.js": ["node_modules/marked/lib/marked.esm.js", "text/javascript"],
   "/vendor/purify.js": ["node_modules/dompurify/dist/purify.es.mjs", "text/javascript"],
 };
+
+/** 受信の遅い端末のために溜めるイベントの上限。超えたら切り、つなぎ直しで最新の状態を送る。 */
+const MAX_QUEUE = 200;
+
+async function limited(c: Context, f: () => Promise<Response>): Promise<Response> {
+  try {
+    return await f();
+  } catch (e) {
+    if (e instanceof LimitError) return c.json({ error: e.message }, 429);
+    throw e;
+  }
+}
+
+/** 途中経過は毎回全文を持つので、同じ投稿の古いものは捨てて新しいものだけ残す。 */
+export function enqueue(queue: RoomEvent[], e: RoomEvent): void {
+  if (e.type === "progress") {
+    const i = queue.findIndex((q) => q.type === "progress" && q.id === e.id && (q.text === undefined) === (e.text === undefined));
+    if (i >= 0) queue.splice(i, 1);
+  }
+  queue.push(e);
+}
 
 /** 参加者が使う画面。インターネットに公開されるので、ルームを作る操作はここに置かない。 */
 export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): Hono {
@@ -64,7 +83,7 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     }
     await rooms.join(room, name);
     const sid = await sessions.enter(getCookie(c, COOKIE), room.id, name);
-    setCookie(c, COOKIE, sid, { httpOnly: true, secure, sameSite: "Lax", path: cfg.basePath, maxAge: 180 * 86400 });
+    setCookie(c, COOKIE, sid, { httpOnly: true, secure, sameSite: "Lax", path: cfg.basePath, maxAge: SESSION_DAYS * 86400 });
     return c.json({ id: room.id });
   });
 
@@ -80,12 +99,7 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     }
     const text = str(b.text, MAX_TEXT) ?? (jpeg && !b.text ? "（画像）" : null);
     if (!text) return c.json({ error: `${MAX_TEXT.toLocaleString()} 文字以内で入れてください` }, 400);
-    try {
-      return c.json(await rooms.add(m.room, b.kind, m.name, text, jpeg));
-    } catch (e) {
-      if (e instanceof LimitError) return c.json({ error: "今日の投稿の上限に達しました。明日また送ってください" }, 429);
-      throw e;
-    }
+    return limited(c, async () => c.json(await rooms.add(m.room, b.kind as Kind, m.name, text, jpeg)));
   });
 
   app.get("/api/rooms/:id/items/:item/image", async (c) => {
@@ -93,14 +107,14 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     if (!m) return outsider(c);
     const image = m.room.items.find((i) => i.id === c.req.param("item"))?.image;
     if (!image) return c.json({ error: "画像がありません" }, 404);
-    return c.body(new Uint8Array(await readFile(join(rooms.tripDir(m.room.id), image))), 200, { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" });
+    return c.body(new Uint8Array(await rooms.image(m.room.id, image)), 200, { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" });
   });
 
   app.post("/api/rooms/:id/items/:item/retry", async (c) => {
     const m = member(c);
     if (!m) return outsider(c);
     await body(c);
-    return (await rooms.retry(m.room, c.req.param("item"))) ? c.json({ ok: true }) : c.json({ error: "再実行できません" }, 409);
+    return limited(c, async () => (await rooms.retry(m.room, c.req.param("item"))) ? c.json({ ok: true }) : c.json({ error: "再実行できません" }, 409));
   });
 
   app.get("/api/rooms/:id/events", (c) => {
@@ -110,13 +124,13 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     return streamSSE(c, async (stream) => {
       const queue: RoomEvent[] = [];
       let wake = () => {};
-      const off = rooms.subscribe(room.id, (e) => { queue.push(e); wake(); });
+      const off = rooms.subscribe(room.id, (e) => { enqueue(queue, e); wake(); });
       stream.onAbort(() => { off(); wake(); });
       try {
         await stream.writeSSE({
           data: JSON.stringify({ type: "state", me: name, name: room.name, members: room.members, items: room.items, files: await rooms.files(room.id) }),
         });
-        while (!stream.aborted) {
+        while (!stream.aborted && queue.length <= MAX_QUEUE) {
           const e = queue.shift();
           if (e) { await stream.writeSSE({ data: JSON.stringify(e) }); continue; }
           let timer: NodeJS.Timeout | undefined;

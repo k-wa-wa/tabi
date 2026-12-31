@@ -4,7 +4,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import QRCode from "qrcode";
 import type { Config } from "./config.ts";
 import type { Rooms } from "./rooms.ts";
-import type { Admin } from "./sessions.ts";
+import { ADMIN_SESSION_DAYS, type Admin } from "./sessions.ts";
 import { body, common, page, str } from "./web.ts";
 
 const COOKIE = "tabi_admin";
@@ -21,7 +21,7 @@ export function createAdminApp(cfg: Config, rooms: Rooms, admin: Admin): Hono {
   common(app, ASSETS, 16 * 1024);
   const authed = (c: Context) => admin.has(getCookie(c, COOKIE));
   const open = (c: Context, sid: string) => {
-    setCookie(c, COOKIE, sid, { httpOnly: true, secure: cfg.publicUrl.startsWith("https:"), sameSite: "Strict", path: "/", maxAge: 90 * 86400 });
+    setCookie(c, COOKIE, sid, { httpOnly: true, secure: cfg.publicUrl.startsWith("https:"), sameSite: "Strict", path: "/", maxAge: ADMIN_SESSION_DAYS * 86400 });
     return c.json({ ok: true });
   };
 

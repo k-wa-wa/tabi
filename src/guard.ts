@@ -6,11 +6,42 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 export const SEARCH_TOOL = "mcp__web__search";
 
 /**
+ * 開いてよい URL の一覧。参加者が投稿したリンクと、検索で見つかったページだけを載せる。
+ * モデルが組み立てた URL を許すと、悪意のあるページの指示で、記録の中身を URL に載せて外へ送れてしまう。
+ */
+export class KnownUrls {
+  #keys = new Set<string>();
+  add(text: string): void {
+    // URL の終わりは文章からは決めきれない（空白なしで文が続く、パスに日本語が入る、括弧で囲まれる）。
+    // そこで切り方の候補をすべて載せる。どの候補も、渡された文章にある文字だけでできている。
+    const starts = [...text.matchAll(/https?:\/\//gi)].map((m) => m.index);
+    for (const s of starts) {
+      const raw = /^[^\s<>"]+/.exec(text.slice(s, s + 2000))![0];
+      const nested = raw.slice(8).search(/https?:\/\//i);
+      for (const u of nested < 0 ? [raw] : [raw, raw.slice(0, nested + 8)]) {
+        for (const v of [u, u.replace(/[^\x21-\x7e].*$/, ""), u.replace(/[（）「」『』【】、。，．・].*$/, "")]) {
+          for (const w of [v, v.replace(/[)\]},.!?'*;:]+$/, "")]) {
+            const k = key(w);
+            if (k) this.#keys.add(k);
+          }
+        }
+      }
+    }
+  }
+  has = (url: string): boolean => this.#keys.has(key(url) ?? "");
+}
+
+function key(raw: string): string | null {
+  const u = URL.parse(raw);
+  return u?.host ? `${u.host}${u.pathname}${u.search}` : null;
+}
+
+/**
  * エージェントのツール呼び出しを 1 件ずつ検査する。
  * 投稿されたメールや取得したページには第三者の指示が混ざりうるため、
  * モデルの判断に頼らず、触れる範囲をここで決める。拒否するときは理由を返す。
  */
-export async function checkTool(dir: string, tool: string, input: unknown): Promise<string | null> {
+export async function checkTool(dir: string, tool: string, input: unknown, urls: KnownUrls): Promise<string | null> {
   const i = (input ?? {}) as Record<string, unknown>;
   switch (tool) {
     case "Read":
@@ -26,6 +57,7 @@ export async function checkTool(dir: string, tool: string, input: unknown): Prom
       return i.path === undefined ? null : inside(dir, i.path);
     }
     case "WebFetch":
+      if (!urls.has(String(i.url))) return "開けるのは、参加者が投稿したリンクと、検索で見つかったページだけである。検索してから開く";
       return publicUrl(i.url);
     case SEARCH_TOOL:
       return null;
