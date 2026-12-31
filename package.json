@@ -1,0 +1,27 @@
+{
+  "name": "tabi",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@hono/node-server": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "dompurify": "^3.5.2",
+    "hono": "^5.0.7",
+    "marked": "^18.4.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
