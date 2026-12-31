@@ -3,6 +3,8 @@ import { realpath } from "node:fs/promises";
 import { BlockList, isIP } from "node:net";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
+export const SEARCH_TOOL = "mcp__web__search";
+
 /**
  * エージェントのツール呼び出しを 1 件ずつ検査する。
  * 投稿されたメールや取得したページには第三者の指示が混ざりうるため、
@@ -25,7 +27,7 @@ export async function checkTool(dir: string, tool: string, input: unknown): Prom
     }
     case "WebFetch":
       return publicUrl(i.url);
-    case "WebSearch":
+    case SEARCH_TOOL:
       return null;
     default:
       return `${tool} は使えない`;

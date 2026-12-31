@@ -60,7 +60,7 @@ export function createApp(cfg: Config, rooms: Rooms, sessions: Sessions): Hono {
     const mine = rooms.list().filter((r) => s?.host || s?.rooms[r.id]);
     return c.json({
       host: s?.host ?? false,
-      aiReady: cfg.openrouterKey !== "",
+      aiReady: cfg.llmApiKey !== "",
       rooms: mine.map((r) => ({ id: r.id, name: r.name, members: r.members, joined: !!s?.rooms[r.id], invite: s?.host ? r.invite : undefined })),
     });
   });
@@ -130,7 +130,7 @@ export function createApp(cfg: Config, rooms: Rooms, sessions: Sessions): Hono {
         await stream.writeSSE({
           data: JSON.stringify({
             type: "state", me: name, name: room.name, members: room.members, items: room.items,
-            files: await rooms.files(room.id), aiReady: cfg.openrouterKey !== "",
+            files: await rooms.files(room.id), aiReady: cfg.llmApiKey !== "",
             invite: session(c)?.host ? room.invite : undefined,
           }),
         });

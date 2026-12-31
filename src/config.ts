@@ -4,9 +4,11 @@ export type Config = {
   port: number;
   dataDir: string;
   hostPasscode: string;
+  /** Anthropic 互換 API（/v1/messages の手前まで）。OpenRouter・llama.cpp など。 */
+  llmBaseUrl: string;
   /** 空なら AI は動かず、投稿ごとにエラーを表示する。 */
-  openrouterKey: string;
-  openrouterBaseUrl: string;
+  llmApiKey: string;
+  searxngUrl: string;
   model: string;
 };
 
@@ -22,8 +24,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port,
     dataDir: resolve(need("DATA_DIR")),
     hostPasscode: need("HOST_PASSCODE"),
-    openrouterKey: env.OPENROUTER_API_KEY?.trim() ?? "",
-    openrouterBaseUrl: env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api",
+    llmBaseUrl: need("LLM_BASE_URL"),
+    llmApiKey: env.LLM_API_KEY?.trim() ?? "",
+    searxngUrl: need("SEARXNG_URL"),
     model: need("AGENT_MODEL"),
   };
 }

@@ -11,6 +11,6 @@ await mkdir(cfg.dataDir, { recursive: true, mode: 0o700 });
 const rooms = new Rooms(cfg.dataDir, createAgent(cfg));
 const sessions = new Sessions(cfg.dataDir);
 await Promise.all([rooms.load(), sessions.load()]);
-if (!cfg.openrouterKey) console.warn("OPENROUTER_API_KEY が空である。AI の返答はすべてエラーになる");
+if (!cfg.llmApiKey) console.warn("LLM_API_KEY が空である。AI の返答はすべてエラーになる");
 serve({ fetch: createApp(cfg, rooms, sessions).fetch, port: cfg.port, hostname: "0.0.0.0" }, (i) =>
   console.log(`http://0.0.0.0:${i.port} で待ち受けている（モデル: ${cfg.model}）`));

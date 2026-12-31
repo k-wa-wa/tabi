@@ -132,7 +132,7 @@ function roomPage(id) {
       progress.clear();
       document.title = title.textContent = e.name;
       invite.hidden = !e.invite;
-      notice(e.aiReady ? "" : "AI は未接続です（OpenRouter の API キーが未設定）。投稿はできますが、返答はエラーになります。");
+      notice(e.aiReady ? "" : "AI は未接続です（API キーが未設定）。投稿はできますが、返答はエラーになります。");
       drawMembers();
       for (const k of ["post", "chat"]) drawAll(k);
       drawGuide();

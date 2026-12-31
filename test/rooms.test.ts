@@ -10,7 +10,7 @@ import { Sessions } from "../src/sessions.ts";
 
 async function setup() {
   const dataDir = await mkdtemp(join(tmpdir(), "tabi-"));
-  const cfg: Config = { port: 1, dataDir, hostPasscode: "pw", openrouterKey: "k", openrouterBaseUrl: "", model: "m" };
+  const cfg: Config = { port: 1, dataDir, hostPasscode: "pw", llmBaseUrl: "", llmApiKey: "k", searxngUrl: "", model: "m" };
   let active = 0;
   let maxActive = 0;
   const rooms = new Rooms(dataDir, async (dir, prompt) => {
