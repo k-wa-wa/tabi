@@ -1,0 +1,23 @@
+.nui-avatar { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-full); font-size: var(--text-md); font-weight: 600; color: var(--on-person); user-select: none; -webkit-user-select: none; }
+.nui-avatar[data-bot="true"] { background: var(--accent); color: var(--on-accent); }
+.nui-avatar[data-tone="1"] { background: var(--person-1); }
+.nui-avatar[data-tone="2"] { background: var(--person-2); }
+.nui-avatar[data-tone="3"] { background: var(--person-3); }
+.nui-avatar[data-tone="4"] { background: var(--person-4); }
+.nui-avatar[data-tone="5"] { background: var(--person-5); }
+.nui-avatar[data-tone="6"] { background: var(--person-6); }
+
+.nui-chat { padding: var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-4); }
+.nui-chat-day { align-self: center; padding: 2px var(--space-3); border-radius: var(--radius-full); background: var(--muted-emphasis); color: var(--muted); font-size: var(--text-xs); }
+.nui-chat-row { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.nui-chat-row[data-side="end"] { justify-content: flex-end; }
+.nui-chat-column { min-width: 0; max-width: calc(100% - 44px); }
+.nui-chat-row[data-side="end"] .nui-chat-column { max-width: 84%; }
+.nui-chat-name { font-size: var(--text-xs); color: var(--muted); margin-bottom: 2px; }
+.nui-chat-line { display: flex; align-items: flex-end; gap: var(--space-1); }
+.nui-chat-row[data-side="end"] .nui-chat-line { flex-direction: row-reverse; }
+.nui-chat-time { flex: none; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.nui-chat-bubble { min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: 4px var(--radius-lg) var(--radius-lg); background: var(--card); line-height: 1.65; overflow-wrap: anywhere; }
+.nui-chat-row[data-side="end"] .nui-chat-bubble { border-color: transparent; border-radius: var(--radius-lg) 4px var(--radius-lg) var(--radius-lg); background: var(--accent); color: var(--on-accent); }
+.nui-chat-bubble[data-tone="warn"] { background: var(--warn-subtle); border-color: var(--warn-border); color: var(--warn); }
+.nui-chat-bubble[data-plain="true"] { padding: 0; border: 0; background: none !important; }

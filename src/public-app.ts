@@ -3,26 +3,13 @@ import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import type { Config } from "./config.ts";
-import { LimitError, type Kind, type Room, type RoomEvent, type Rooms } from "./rooms.ts";
+import { LimitError, type Room, type RoomEvent, type Rooms } from "./rooms.ts";
 import { SESSION_DAYS, type Sessions } from "./sessions.ts";
 import { body, common, page, str } from "./web.ts";
 
 const COOKIE = "tabi_sid";
 const MAX_TEXT = 50_000;
 const MAX_IMAGE = 3 * 1024 * 1024;
-
-const ASSETS: Record<string, [string, string]> = {
-  "/app.js": ["public/app.js", "text/javascript"],
-  "/boot.js": ["public/boot.js", "text/javascript"],
-  "/lib.js": ["public/lib.js", "text/javascript"],
-  "/style.css": ["public/style.css", "text/css"],
-  "/manifest.webmanifest": ["public/manifest.webmanifest", "application/manifest+json"],
-  "/icon-180.png": ["public/icon-180.png", "image/png"],
-  "/icon-192.png": ["public/icon-192.png", "image/png"],
-  "/icon-512.png": ["public/icon-512.png", "image/png"],
-  "/vendor/marked.js": ["node_modules/marked/lib/marked.esm.js", "text/javascript"],
-  "/vendor/purify.js": ["node_modules/dompurify/dist/purify.es.mjs", "text/javascript"],
-};
 
 /** 受信の遅い端末のために溜めるイベントの上限。超えたら切り、つなぎ直しで最新の状態を送る。 */
 const MAX_QUEUE = 200;
@@ -50,7 +37,7 @@ export function enqueue(queue: RoomEvent[], e: RoomEvent): void {
 /** 参加者が使う画面。インターネットに公開されるので、ルームを作る操作はここに置かない。 */
 export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): Hono {
   const app = new Hono();
-  common(app, ASSETS, Math.ceil(MAX_IMAGE * 1.4) + MAX_TEXT * 4);
+  common(app, "room", Math.ceil(MAX_IMAGE * 1.4) + MAX_TEXT * 4);
   const secure = cfg.publicUrl.startsWith("https:");
 
   const mine = (c: Context) => sessions.get(getCookie(c, COOKIE));
@@ -84,6 +71,8 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
       await sleep(500);
       return c.json({ error: "合言葉が違います" }, 403);
     }
+    // 同じ名前は同じ人として扱う。別の人が気づかず入ると元に戻せないので、本人か確かめる。
+    if (room.members.includes(name) && b.again !== true) return c.json({ taken: true });
     await rooms.join(room, name);
     const sid = await sessions.enter(getCookie(c, COOKIE), room.id, name);
     setCookie(c, COOKIE, sid, { httpOnly: true, secure, sameSite: "Lax", path: cfg.basePath, maxAge: SESSION_DAYS * 86400 });
@@ -94,7 +83,6 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     const m = member(c);
     if (!m) return outsider(c);
     const b = await body(c);
-    if (b.kind !== "post" && b.kind !== "chat") return c.json({ error: "種類が不正です" }, 400);
     let jpeg: Buffer | undefined;
     if (b.image !== undefined) {
       jpeg = Buffer.from(typeof b.image === "string" ? b.image : "", "base64");
@@ -102,7 +90,7 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
     }
     const text = str(b.text, MAX_TEXT) ?? (jpeg && !b.text ? "（画像）" : null);
     if (!text) return c.json({ error: `${MAX_TEXT.toLocaleString()} 文字以内で入れてください` }, 400);
-    return limited(c, async () => c.json(await rooms.add(m.room, b.kind as Kind, m.name, text, jpeg)));
+    return limited(c, async () => c.json(await rooms.add(m.room, m.name, text, jpeg)));
   });
 
   app.get("/api/rooms/:id/items/:item/image", async (c) => {
@@ -155,7 +143,7 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
   });
 
   app.all("/api/*", (c) => c.json({ error: "見つかりません" }, 404));
-  const index = (c: Context) => page(c, "public/index.html", cfg.basePath);
+  const index = (c: Context) => page(c, "room", cfg.basePath);
   app.get("/", index);
   app.get("/join", index);
   app.get("/r/:id", index);

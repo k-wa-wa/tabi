@@ -8,18 +8,11 @@ import { ADMIN_SESSION_DAYS, type Admin } from "./sessions.ts";
 import { body, common, page, str } from "./web.ts";
 
 const COOKIE = "tabi_admin";
-const ASSETS: Record<string, [string, string]> = {
-  "/admin.js": ["public/admin.js", "text/javascript"],
-  "/boot.js": ["public/boot.js", "text/javascript"],
-  "/lib.js": ["public/lib.js", "text/javascript"],
-  "/style.css": ["public/style.css", "text/css"],
-  "/icon-192.png": ["public/icon-192.png", "image/png"],
-};
 
 /** ホストだけが使う画面。別のポートで待ち受け、LAN と Tailscale からだけ届くようにする。 */
 export function createAdminApp(cfg: Config, rooms: Rooms, admin: Admin): Hono {
   const app = new Hono();
-  common(app, ASSETS, 16 * 1024);
+  common(app, "admin", 16 * 1024);
   const authed = (c: Context) => admin.has(getCookie(c, COOKIE));
   const open = (c: Context, sid: string) => {
     setCookie(c, COOKIE, sid, { httpOnly: true, secure: cfg.publicUrl.startsWith("https:"), sameSite: "Strict", path: "/", maxAge: ADMIN_SESSION_DAYS * 86400 });
@@ -70,6 +63,6 @@ export function createAdminApp(cfg: Config, rooms: Rooms, admin: Admin): Hono {
   });
 
   app.all("/api/*", (c) => c.json({ error: "見つかりません" }, 404));
-  app.get("/", (c) => page(c, "public/admin.html", ""));
+  app.get("/", (c) => page(c, "admin", ""));
   return app;
 }

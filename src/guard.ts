@@ -4,6 +4,7 @@ import { BlockList, isIP } from "node:net";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 export const SEARCH_TOOL = "mcp__web__search";
+export const READ_TOOL = "mcp__web__read";
 
 /**
  * 開いてよい URL の一覧。参加者が投稿したリンクと、検索で見つかったページだけを載せる。
@@ -41,7 +42,7 @@ function key(raw: string): string | null {
  * 投稿されたメールや取得したページには第三者の指示が混ざりうるため、
  * モデルの判断に頼らず、触れる範囲をここで決める。拒否するときは理由を返す。
  */
-export async function checkTool(dir: string, tool: string, input: unknown, urls: KnownUrls): Promise<string | null> {
+export async function checkTool(dir: string, tool: string, input: unknown): Promise<string | null> {
   const i = (input ?? {}) as Record<string, unknown>;
   switch (tool) {
     case "Read":
@@ -56,14 +57,18 @@ export async function checkTool(dir: string, tool: string, input: unknown, urls:
       if (isAbsolute(pattern) || pattern.includes("..")) return "ルームの外は検索できない";
       return i.path === undefined ? null : inside(dir, i.path);
     }
-    case "WebFetch":
-      if (!urls.has(String(i.url))) return "開けるのは、参加者が投稿したリンクと、検索で見つかったページだけである。検索してから開く";
-      return publicUrl(i.url);
     case SEARCH_TOOL:
+    // 開く URL は、転送先も含めて読む側（research.ts）が checkUrl で 1 つずつ検査する。
+    case READ_TOOL:
       return null;
     default:
       return `${tool} は使えない`;
   }
+}
+
+export async function checkUrl(url: string, urls: KnownUrls): Promise<string | null> {
+  if (!urls.has(url)) return "開けるのは、参加者が投稿したリンクと、検索で見つかったページだけである。検索してから開く";
+  return publicUrl(url);
 }
 
 async function inside(dir: string, p: unknown): Promise<string | null> {

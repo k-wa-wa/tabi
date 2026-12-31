@@ -5,7 +5,7 @@
     var boot = document.getElementById("boot");
     if (!boot) return;
     boot.querySelector("p").textContent = text;
-    if (failed) boot.querySelector(".ring").style.display = "none";
+    if (failed) boot.querySelector(".nui-spinner").style.display = "none";
     var again = boot.querySelector("a");
     again.hidden = false;
     again.onclick = function () { location.reload(); return false; };

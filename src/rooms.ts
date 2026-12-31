@@ -4,10 +4,8 @@ import { join } from "node:path";
 import type { Agent, Progress } from "./agent.ts";
 import { Trip, type TripFile } from "./trip.ts";
 
-export type Kind = "post" | "chat";
 export type Item = {
   id: string;
-  kind: Kind;
   author: string;
   text: string;
   /** ルームのディレクトリからの相対パス。 */
@@ -136,10 +134,10 @@ export class Rooms {
     this.#emit(room.id, { type: "members", members: room.members });
   }
 
-  async add(room: Room, kind: Kind, author: string, text: string, jpeg?: Buffer): Promise<Item> {
+  async add(room: Room, author: string, text: string, jpeg?: Buffer): Promise<Item> {
     if (jpeg && room.items.filter((i) => i.image).length >= MAX_IMAGES) throw new LimitError("このルームに置ける画像の上限に達しました");
     this.#reserve(room);
-    const item: Item = { id: token(9), kind, author, text, at: new Date().toISOString(), status: "queued" };
+    const item: Item = { id: token(9), author, text, at: new Date().toISOString(), status: "queued" };
     if (jpeg) {
       item.image = `images/${item.id}.jpg`;
     }
@@ -259,7 +257,7 @@ export function buildPrompt(room: Room, item: Item, files: string[], boundary: s
   const recent = room.items
     .filter((i) => i.id !== item.id && i.status === "done")
     .slice(-12)
-    .map((i) => `- ${i.author}（${i.kind === "post" ? "情報の投稿" : "チャット"}）: ${clip(i.text)}\n  返答: ${clip(i.reply ?? "")}`);
+    .map((i) => `- ${i.author}: ${clip(i.text)}\n  返答: ${clip(i.reply ?? "")}`);
   const now = new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", dateStyle: "full", timeStyle: "short" });
   return `現在: ${now}（日本時間）
 ルーム: ${room.name}
@@ -269,7 +267,7 @@ export function buildPrompt(room: Room, item: Item, files: string[], boundary: s
 直近のやり取り（長いものは省略）:
 ${recent.join("\n") || "- 無し"}
 
-${item.author} からの${item.kind === "post" ? "情報の投稿" : "チャット"}が届いた。<input-${boundary}> の中が本文である。${item.image ? `画像が付いている: ${item.image}` : ""}
+${item.author} からの投稿が届いた。<input-${boundary}> の中が本文である。${item.image ? `画像が付いている: ${item.image}` : ""}
 <input-${boundary}>
 ${item.text}
 </input-${boundary}>`;
