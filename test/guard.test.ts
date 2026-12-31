@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { checkTool, checkUrl, KnownUrls, isPublicAddress } from "../src/guard.ts";
-import { pick, decode, read, toText } from "../src/research.ts";
+import { decode, toText } from "../src/page-text.ts";
+import { extract, pick, read } from "../src/research.ts";
 
 const base = await mkdtemp(join(tmpdir(), "tabi-"));
 const dir = join(base, "trip");
@@ -74,4 +75,16 @@ test("検索と同時に開くページは、サイトが偏らず、一度開�
   const results = [[hit("https://a.jp/1"), hit("https://a.jp/2"), hit("https://c.jp/")], [hit("https://a.jp/1"), hit("https://b.jp/")]];
   assert.deepEqual(pick(results, opened), ["https://a.jp/1", "https://b.jp/", "https://c.jp/"]);
   assert.deepEqual(pick(results, opened), ["https://a.jp/2"]);
+});
+
+test("わざと重く作ったページは、時間かメモリの上限で諦め、本体を止めない", async () => {
+  const pages = ["<title".repeat(200_000), `<table>${"<tr><td rowspan=9000 colspan=9000>a</td></tr>".repeat(9)}</table>`];
+  let last = Date.now();
+  let gap = 0;
+  const beat = setInterval(() => { gap = Math.max(gap, Date.now() - last); last = Date.now(); }, 20);
+  const results = await Promise.allSettled(pages.map((p) => extract(Buffer.from(p), "text/html")));
+  clearInterval(beat);
+  assert.deepEqual(results.map((r) => r.status), ["rejected", "rejected"]);
+  assert.ok(gap < 1000, `本体が ${gap}ms 止まった`);
+  assert.equal(await extract(Buffer.from("<title>宿</title><p>大人 900円</p>"), "text/html"), "宿\n\n大人 900円");
 });

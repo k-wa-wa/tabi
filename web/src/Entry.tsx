@@ -37,15 +37,24 @@ export function Join({ ticket }: { ticket: string }) {
     setBusy(true);
     setWrong("");
     try {
-      const { id } = await api<{ id: string }>("/join", { ticket, ...Object.fromEntries(new FormData(e.currentTarget)) });
-      location.replace(`${BASE}/r/${id}`);
+      const values = { ticket, ...Object.fromEntries(new FormData(e.currentTarget)) } as { name?: string };
+      let res = await api<{ id?: string; taken?: boolean }>("/join", values);
+      if (res.taken) {
+        if (!confirm(`「${values.name?.trim()}」さんはもう参加しています。ご本人ですか？`)) {
+          setWrong("別の名前を入れてください");
+          setBusy(false);
+          return;
+        }
+        res = await api("/join", { ...values, again: true });
+      }
+      location.replace(`${BASE}/r/${res.id}`);
     } catch (x) { setWrong(message(x)); setBusy(false); }
   };
   return (
     <Page title="旅行に参加する" titleAs="h1">
       <form className="entry" onSubmit={submit}>
-        <TextField label="合言葉" name="passphrase" required maxLength={100} autoComplete="off" autoCapitalize="none" />
-        <TextField label="名前（入り直すときは同じ名前）" name="name" required maxLength={20} autoComplete="nickname" />
+        <TextField label="ホストに聞いた合言葉" name="passphrase" required maxLength={100} autoComplete="off" autoCapitalize="none" />
+        <TextField label="名前" name="name" required maxLength={20} autoComplete="nickname" />
         {wrong && <Alert>{wrong}</Alert>}
         <Button type="submit" variant="primary" block loading={busy}>参加する</Button>
       </form>

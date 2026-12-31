@@ -21,39 +21,52 @@ export function Room({ id }: { id: string }) {
   const wide = useIsWide();
   const now = useRef(view);
   now.current = view;
+  /** 書きかけ。しおりを見に行くと送信欄が消えるので、ここで持つ。 */
+  const draft = useRef<Draft>({ text: "" });
   const files = useRef("");
   files.current = JSON.stringify(state?.files);
 
   useEffect(() => {
     api<{ rooms: unknown[] }>("/me").then((me) => setMany(me.rooms.length > 1), () => {});
-    const es = new EventSource(`${BASE}/api/rooms/${id}/events`);
-    es.onmessage = (m) => {
-      const e = JSON.parse(m.data) as RoomEvent;
-      if (e.type === "state") {
-        setLost(false);
-        setProgress({});
-        setState(e);
-        document.title = e.name;
-      } else if (e.type === "progress") {
-        setProgress((p) => ({ ...p, [e.id]: { ...(e.text === undefined ? {} : p[e.id]), ...e } }));
-      } else {
-        const news = e.type === "files" ? "guide" : e.type === "item" && !waiting(e.item) ? "chat" : undefined;
-        if (news && news !== now.current && !(e.type === "files" && JSON.stringify(e.files) === files.current)) setFresh(news);
-        setState((s) => {
-          if (!s) return s;
-          if (e.type === "members") return { ...s, members: e.members };
-          if (e.type === "files") return { ...s, files: e.files };
-          return { ...s, items: s.items.some((i) => i.id === e.item.id) ? s.items.map((i) => (i.id === e.item.id ? e.item : i)) : [...s.items, e.item] };
-        });
-      }
+    let es: EventSource;
+    let timer: ReturnType<typeof setTimeout>;
+    let left = false;
+    const open = () => {
+      es = new EventSource(`${BASE}/api/rooms/${id}/events`);
+      es.onmessage = (m) => {
+        const e = JSON.parse(m.data) as RoomEvent;
+        if (e.type === "state") {
+          setLost(false);
+          setProgress({});
+          setState(e);
+          document.title = e.name;
+        } else if (e.type === "progress") {
+          setProgress((p) => ({ ...p, [e.id]: { ...(e.text === undefined ? {} : p[e.id]), ...e } }));
+        } else {
+          const news = e.type === "files" ? "guide" : e.type === "item" && !waiting(e.item) ? "chat" : undefined;
+          if (news && news !== now.current && !(e.type === "files" && JSON.stringify(e.files) === files.current)) setFresh(news);
+          // 失敗してやり直すときに、前の書きかけを見せない。
+          if (e.type === "item" && e.item.status !== "running") setProgress(({ [e.item.id]: _, ...rest }) => rest);
+          setState((s) => {
+            if (!s) return s;
+            if (e.type === "members") return { ...s, members: e.members };
+            if (e.type === "files") return { ...s, files: e.files };
+            return { ...s, items: s.items.some((i) => i.id === e.item.id) ? s.items.map((i) => (i.id === e.item.id ? e.item : i)) : [...s.items, e.item] };
+          });
+        }
+      };
+      es.onerror = async () => {
+        setLost(true);
+        if (es.readyState !== EventSource.CLOSED) return;
+        // サーバーの入れ替え中などに断られると、ブラウザは自分ではつなぎ直さない。
+        const me = await api<{ rooms: { id: string }[] }>("/me").catch(() => null);
+        if (left) return;
+        if (me && !me.rooms.some((r) => r.id === id)) return setError("このルームに入っていません。ホストの QR コードから参加してください");
+        timer = setTimeout(open, 3000);
+      };
     };
-    es.onerror = async () => {
-      setLost(true);
-      if (es.readyState !== EventSource.CLOSED) return;
-      const me = await api<{ rooms: { id: string }[] }>("/me").catch(() => null);
-      if (me && !me.rooms.some((r) => r.id === id)) setError("このルームに入っていません。ホストの QR コードから参加してください");
-    };
-    return () => es.close();
+    open();
+    return () => { left = true; clearTimeout(timer); es.close(); };
   }, [id]);
 
   const show = useCallback((v: View) => { setView(v); setFresh(undefined); }, []);
@@ -67,13 +80,14 @@ export function Room({ id }: { id: string }) {
   };
   const tab = (key: View, label: string, icon: React.ReactNode) =>
     ({ key, label, icon: fresh === key ? <span className="tab-new">{icon}</span> : icon, active: view === key, onSelect: () => show(key) });
-  const alert = lost && <div className="pad"><Alert tone="blocked">接続が切れました。つなぎ直しています…</Alert></div>;
-  const chat = (extra: object) => <Chat key="chat" id={id} state={state} progress={progress} page={{ ...head, ...extra }} alert={alert} />;
+  // 会話の末尾を見ていても、しおりを見ていても気づけるよう、上に固定する。
+  const headerExtra = lost && <Alert tone="blocked">接続が切れました。つなぎ直しています…</Alert>;
+  const chat = (extra: object) => <Chat key="chat" id={id} state={state} progress={progress} draft={draft} page={{ ...head, headerExtra, ...extra }} />;
   const guide = (extra: object) => <Guide key="guide" id={id} state={state} page={extra} onAsk={() => show("chat")} />;
   if (wide) return <div className="wide">{chat({})}{guide({ title: "しおり" })}</div>;
   return (
     <>
-      {view === "chat" ? chat({}) : guide(head)}
+      {view === "chat" ? chat({}) : guide({ ...head, headerExtra })}
       <TabBar className="nui-docked" items={[tab("chat", "チャット", <MessageCircle size={22} />), tab("guide", "しおり", <BookOpen size={22} />)]} />
     </>
   );
@@ -81,7 +95,7 @@ export function Room({ id }: { id: string }) {
 
 type PageProps = Omit<Parameters<typeof Page>[0], "children">;
 
-function Chat({ id, state, progress, page, alert }: { id: string; state: State; progress: Record<string, Progress>; page: object; alert: React.ReactNode }) {
+function Chat({ id, state, progress, page, draft }: { id: string; state: State; progress: Record<string, Progress>; page: object; draft: React.RefObject<Draft> }) {
   const scroll = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const list = useRef<HTMLDivElement>(null);
@@ -105,8 +119,7 @@ function Chat({ id, state, progress, page, alert }: { id: string; state: State; 
   }, [any]);
   return (
     <Page {...(page as PageProps)} scrollRef={scroll} onScroll={(e) => onScroll(e.currentTarget)}
-      footer={<Composer id={id} onSent={() => { stick.current = true; }} />}>
-      {alert}
+      footer={<Composer id={id} draft={draft} onSent={() => { stick.current = true; }} />}>
       {any ? (
         <div className="nui-chat" ref={list}>
           {state.items.map((i, n) => (
@@ -152,7 +165,8 @@ function Reply({ room, item, progress }: { room: string; item: Item; progress?: 
   if (item.status === "failed") {
     return (
       <ChatRow {...ai} tone="warn">
-        返答できませんでした: {item.error}
+        AI が返答できませんでした
+        <p className="reason">{item.error}</p>
         <div className="again"><Button size="sm" onClick={() => api(`/rooms/${room}/items/${item.id}/retry`, {}).catch((e) => toast(message(e), "warn"))}>もう一度</Button></div>
       </ChatRow>
     );
@@ -170,9 +184,12 @@ function Linked({ text }: { text: string }) {
     i % 2 ? <a key={i} href={p} target="_blank" rel="noopener noreferrer">{p}</a> : <Fragment key={i}>{p}</Fragment>);
 }
 
-function Composer({ id, onSent }: { id: string; onSent: () => void }) {
-  const [text, setText] = useState("");
-  const [image, setImage] = useState<string>();
+type Draft = { text: string; image?: string };
+
+function Composer({ id, draft, onSent }: { id: string; draft: React.RefObject<Draft>; onSent: () => void }) {
+  const [text, setText] = useState(draft.current.text);
+  const [image, setImage] = useState(draft.current.image);
+  useEffect(() => { draft.current = { text, image }; }, [draft, text, image]);
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const toast = useToast();

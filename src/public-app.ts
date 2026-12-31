@@ -71,6 +71,8 @@ export function createPublicApp(cfg: Config, rooms: Rooms, sessions: Sessions): 
       await sleep(500);
       return c.json({ error: "合言葉が違います" }, 403);
     }
+    // 同じ名前は同じ人として扱う。別の人が気づかず入ると元に戻せないので、本人か確かめる。
+    if (room.members.includes(name) && b.again !== true) return c.json({ taken: true });
     await rooms.join(room, name);
     const sid = await sessions.enter(getCookie(c, COOKIE), room.id, name);
     setCookie(c, COOKIE, sid, { httpOnly: true, secure, sameSite: "Lax", path: cfg.basePath, maxAge: SESSION_DAYS * 86400 });

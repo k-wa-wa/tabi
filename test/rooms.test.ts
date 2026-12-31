@@ -89,6 +89,10 @@ test("QR の一時トークンと合言葉の両方が揃うと入れる", async
   assert.equal((await pub("/api/join", { ticket: "x", passphrase: "Chura海", name: "A" })).status, 410);
   assert.equal((await pub("/api/join", { ticket, passphrase: "違う", name: "A" })).status, 403);
   const ok = await pub("/api/join", { ticket, passphrase: " ｃｈｕｒａ海 ", name: "A" });
+  const same = { ticket, passphrase: "chura海", name: "A" };
+  const taken = await pub("/api/join", same);
+  assert.deepEqual([taken.json, taken.cookie], [{ taken: true }, ""], "同じ名前は確かめるまで入れない");
+  assert.equal((await pub("/api/join", { ...same, again: true })).status, 200);
   assert.equal(ok.json.id, id);
   assert.equal((await pub("/api/ticket", { ticket }, ok.cookie)).json.joined, id);
 

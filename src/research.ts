@@ -1,8 +1,11 @@
-import { convert } from "html-to-text";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { checkUrl, type KnownUrls } from "./guard.ts";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
+/** 1 ページの本文を取り出すのに使ってよい時間とメモリ。 */
+const EXTRACT = { ms: 5_000, mb: 256 };
 /** 1 ページから一度に渡す文字数。続きは from で読める。 */
 const PAGE_CHARS = 12_000;
 /** 検索と同時に開くページの数と、1 ページの文字数・待ち時間。 */
@@ -67,20 +70,35 @@ export async function read(raw: string, from: number, urls: KnownUrls, { chars, 
   const denied = await checkUrl(raw, urls);
   if (denied) return `${FAILED}${denied}`;
   try {
-    const { url, type, body } = await get(raw, urls, ms);
+    const { url, type, body, cut } = await get(raw, urls, ms);
     if (!/html|text|json|xml/.test(type)) return `${FAILED}文章のページではない (${type || "種類が不明"})`;
-    const text = toText(decode(body, type), type);
+    const text = await extract(body, type);
     const part = text.slice(from, from + chars);
     if (!part.trim()) return `${url}\n（本文が無い。JavaScript で表示するページの可能性がある。別のページを探す）`;
     const rest = text.length - from - part.length;
-    return `${url}\n${part}${rest > 0 ? `\n（続きが ${rest} 文字ある。from=${from + part.length} で読める）` : ""}`;
+    return `${url}\n${part}${rest > 0 ? `\n（続きが ${rest} 文字ある。from=${from + part.length} で読める）` : cut ? "\n（ページが大きすぎるので、後ろは読めていない）" : ""}`;
   } catch (e) {
     return `${FAILED}${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
+/**
+ * ページは誰が書いたか分からず、わざと重く作ることもできる（巨大な表、閉じないタグなど）。
+ * 全員の画面が止まらないよう別プロセスで処理し、上限を超えたらそのページだけを諦める。
+ * スレッドではメモリの上限に当たったときに本体ごと落ちるので使わない。
+ */
+export function extract(body: Buffer, type: string): Promise<string> {
+  return new Promise((ok, fail) => {
+    const p = execFile(process.execPath, [`--max-old-space-size=${EXTRACT.mb}`, fileURLToPath(new URL("./page-text.ts", import.meta.url)), type],
+      { timeout: EXTRACT.ms, killSignal: "SIGKILL", maxBuffer: MAX_BYTES * 4, env: {} },
+      (e, out) => (e ? fail(new Error("ページが重すぎて本文を取り出せない")) : ok(out)));
+    p.stdin!.on("error", () => {}); // 先に落ちたときは上の失敗として扱う
+    p.stdin!.end(body);
+  });
+}
+
 /** 転送先は 1 つずつ検査する。開いたリンクの持ち主が決めたものなので、続けて開いてよい。 */
-async function get(start: string, urls: KnownUrls, ms: number): Promise<{ url: string; type: string; body: Buffer }> {
+async function get(start: string, urls: KnownUrls, ms: number): Promise<{ url: string; type: string; body: Buffer; cut: boolean }> {
   let url = start;
   const signal = AbortSignal.timeout(ms);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
@@ -107,35 +125,7 @@ async function get(start: string, urls: KnownUrls, ms: number): Promise<{ url: s
       chunks.push(c);
       if ((size += c.length) > MAX_BYTES) break;
     }
-    return { url, type: res.headers.get("content-type") ?? "", body: Buffer.concat(chunks) };
+    return { url, type: res.headers.get("content-type") ?? "", body: Buffer.concat(chunks), cut: size > MAX_BYTES };
   }
   throw new Error("転送が多すぎる");
-}
-
-/** 日本の古いサイトには Shift_JIS や EUC-JP が残っている。 */
-export function decode(body: Buffer, type: string): string {
-  const name = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(body.subarray(0, 4096).toString("latin1"))?.[1] ?? "utf-8";
-  try {
-    return new TextDecoder(name).decode(body);
-  } catch {
-    return new TextDecoder().decode(body);
-  }
-}
-
-export function toText(src: string, type: string): string {
-  if (!/html/.test(type)) return src;
-  const title = /<title[^>]*>([^<]*)/i.exec(src)?.[1].trim() ?? "";
-  // 営業時間や料金は、画面を JavaScript で描くページでも構造化データに入っていることが多い。
-  const data = [...src.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1].replace(/\s+/g, " ").trim().slice(0, 2000));
-  const text = convert(src, {
-    wordwrap: false,
-    selectors: [
-      { selector: "a", options: { ignoreHref: true } },
-      { selector: "img", format: "skip" },
-      { selector: "nav", format: "skip" },
-      ...["h1", "h2", "h3", "h4"].map((selector) => ({ selector, options: { uppercase: false } })),
-      { selector: "table", format: "dataTable", options: { uppercaseHeaderCells: false, maxColumnWidth: 60 } },
-    ],
-  }).replace(/[ \t]{3,}/g, "  ").replace(/\n{3,}/g, "\n\n").trim();
-  return [title, text, data.length && `構造化データ:\n${data.join("\n")}`].filter(Boolean).join("\n\n");
 }
