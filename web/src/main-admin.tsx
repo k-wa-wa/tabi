@@ -39,7 +39,7 @@ function Admin() {
   const rooms = state.rooms ?? [];
   const room = rooms.find((r) => r.id === at);
   const back = () => { setAt(null); void load(); };
-  if (room) return <Invite key={room.id} room={room} onBack={back} />;
+  if (room) return <Invite key={room.id} room={room} onBack={back} reload={load} />;
   if (at === "new" || !rooms.length) {
     return (
       <Page title="旅行を作る" titleAs="h1" start={rooms.length > 0 && <BackButton onClick={back} />}>
@@ -60,7 +60,7 @@ function Admin() {
   );
 }
 
-function Invite({ room, onBack }: { room: Room; onBack: () => void }) {
+function Invite({ room, onBack, reload }: { room: Room; onBack: () => void; reload: () => Promise<void> }) {
   const [ticket, setTicket] = useState<Ticket>();
   const [error, setError] = useState("");
   const toast = useToast();
@@ -69,13 +69,21 @@ function Invite({ room, onBack }: { room: Room; onBack: () => void }) {
   const renew = () => {
     if (confirm("いままでの QR とリンクは使えなくなります。作り直しますか？")) issue(true).then(setTicket, (e) => toast(message(e), "warn"));
   };
+  const remove = async (name: string) => {
+    if (!confirm(`「${name}」さんを外しますか？ QR とリンクも新しくなります。`)) return;
+    try {
+      await api(`/rooms/${room.id}/remove`, { name });
+      setTicket(await issue(false));
+      await reload();
+    } catch (e) { toast(message(e), "warn"); }
+  };
   const share = async (url: string) => {
     if (navigator.share) return navigator.share({ url }).catch(() => {});
     try { await navigator.clipboard.writeText(url); toast("コピーしました"); } catch { prompt("参加用のリンク", url); }
   };
   if (error) return <Failed error={error} />;
   return (
-    <Page title={room.name} titleAs="h1" subtitle={room.members.join("、")} start={<BackButton onClick={onBack} />} loading={!ticket}>
+    <Page title={room.name} titleAs="h1" start={<BackButton onClick={onBack} />} loading={!ticket}>
       {ticket && (
         <div className="entry">
           <div className="invite">
@@ -85,6 +93,11 @@ function Invite({ room, onBack }: { room: Room; onBack: () => void }) {
           <Button variant="primary" block icon={<Share size={18} />} onClick={() => void share(ticket.url)}>リンクを送る</Button>
           <Button block onClick={() => location.assign(ticket.url)}>自分も参加する</Button>
           <p className="until">{new Date(ticket.expiresAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} まで<Button variant="ghost" size="sm" onClick={renew}>QR を作り直す</Button></p>
+          {room.members.length > 0 && (
+            <ListSection title="参加者">
+              {room.members.map((m) => <ListItem key={m} title={m} end={<Button variant="ghost" size="sm" onClick={() => void remove(m)}>外す</Button>} />)}
+            </ListSection>
+          )}
         </div>
       )}
     </Page>

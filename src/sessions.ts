@@ -54,6 +54,11 @@ export class Sessions {
     await this.#store.save();
     return true;
   }
+  /** この名前で入っている端末をすべて、ルームから外す。 */
+  async leave(roomId: string, name: string): Promise<void> {
+    for (const s of Object.values(this.#store.value)) if (s.rooms[roomId] === name) delete s.rooms[roomId];
+    await this.#store.save();
+  }
   async enter(sid: string | undefined, roomId: string, name: string): Promise<string> {
     const all = this.#store.value;
     for (const k of Object.keys(all)) if (all[k].expires <= Date.now()) delete all[k];

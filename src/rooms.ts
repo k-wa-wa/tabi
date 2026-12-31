@@ -29,6 +29,8 @@ const TICKET_HOURS = 24;
 const usable = (t: Ticket | undefined): t is Ticket => !!t && Date.parse(t.expiresAt) > Date.now() && t.failures < MAX_FAILURES;
 /** 1 日に処理する件数の上限。招待リンクが漏れても AI を使い続けられないようにする。 */
 const MAX_RUNS_PER_DAY = 200;
+/** 全ルームを合わせた 1 日の上限。 */
+const MAX_RUNS_TOTAL = 400;
 /** 1 ルームに置ける画像の数。1 枚は最大 3 MB である。 */
 const MAX_IMAGES = 200;
 export type RoomEvent =
@@ -134,6 +136,13 @@ export class Rooms {
     this.#emit(room.id, { type: "members", members: room.members });
   }
 
+  /** 参加者から外す。QR コードも作り直すので、前のリンクでは戻れない。 */
+  async remove(room: Room, name: string): Promise<void> {
+    room.members = room.members.filter((m) => m !== name);
+    await this.ticket(room, true);
+    this.#emit(room.id, { type: "members", members: room.members });
+  }
+
   async add(room: Room, author: string, text: string, jpeg?: Buffer): Promise<Item> {
     if (jpeg && room.items.filter((i) => i.image).length >= MAX_IMAGES) throw new LimitError("このルームに置ける画像の上限に達しました");
     this.#reserve(room);
@@ -180,7 +189,8 @@ export class Rooms {
   #reserve(room: Room): void {
     const now = Date.now();
     room.runs = room.runs.filter((t) => t > now - 86400_000);
-    if (room.runs.length >= MAX_RUNS_PER_DAY) throw new LimitError("今日の投稿の上限に達しました。明日また送ってください");
+    const total = this.list().reduce((n, r) => n + r.runs.filter((t) => t > now - 86400_000).length, 0);
+    if (room.runs.length >= MAX_RUNS_PER_DAY || total >= MAX_RUNS_TOTAL) throw new LimitError("今日の投稿の上限に達しました。明日また送ってください");
     room.runs.push(now);
   }
 
@@ -202,6 +212,8 @@ export class Rooms {
     const works: string[] = [];
     let last = 0;
     try {
+      // 外された人が溜めた投稿で、AI を動かし続けない。
+      if (!room.members.includes(item.author)) throw new Error("参加者から外れたため処理しませんでした");
       item.status = "running";
       await this.#update(room, item);
       const prompt = buildPrompt(room, item, (await this.files(room.id)).map((f) => f.name), token(6));

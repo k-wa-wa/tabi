@@ -16,7 +16,7 @@ await Promise.all([rooms.load(), sessions.load(), admin.load()]);
 
 const servers = [
   serve({ fetch: createPublicApp(cfg, rooms, sessions).fetch, port: cfg.port, hostname: "0.0.0.0" }),
-  serve({ fetch: createAdminApp(cfg, rooms, admin).fetch, port: cfg.adminPort, hostname: "0.0.0.0" }),
+  serve({ fetch: createAdminApp(cfg, rooms, sessions, admin).fetch, port: cfg.adminPort, hostname: "0.0.0.0" }),
 ];
 console.log(`一般画面: ${cfg.publicUrl} (:${cfg.port}) / admin 画面: :${cfg.adminPort} / モデル: ${cfg.models.join(" → ")}`);
 

@@ -4,15 +4,15 @@ import { getCookie, setCookie } from "hono/cookie";
 import QRCode from "qrcode";
 import type { Config } from "./config.ts";
 import type { Rooms } from "./rooms.ts";
-import { ADMIN_SESSION_DAYS, type Admin } from "./sessions.ts";
+import { ADMIN_SESSION_DAYS, type Admin, type Sessions } from "./sessions.ts";
 import { body, common, page, str } from "./web.ts";
 
 const COOKIE = "tabi_admin";
 
 /** ホストだけが使う画面。別のポートで待ち受け、LAN と Tailscale からだけ届くようにする。 */
-export function createAdminApp(cfg: Config, rooms: Rooms, admin: Admin): Hono {
+export function createAdminApp(cfg: Config, rooms: Rooms, sessions: Sessions, admin: Admin): Hono {
   const app = new Hono();
-  common(app, "admin", 16 * 1024);
+  common(app, "admin");
   const authed = (c: Context) => admin.has(getCookie(c, COOKIE));
   const open = (c: Context, sid: string) => {
     setCookie(c, COOKIE, sid, { httpOnly: true, secure: cfg.publicUrl.startsWith("https:"), sameSite: "Strict", path: "/", maxAge: ADMIN_SESSION_DAYS * 86400 });
@@ -60,6 +60,15 @@ export function createAdminApp(cfg: Config, rooms: Rooms, admin: Admin): Hono {
     // トークンは # の後ろに置く。サーバーや Cloudflare のログに残さないためである。
     const url = `${cfg.publicUrl}/join#${ticket.token}`;
     return c.json({ url, expiresAt: ticket.expiresAt, svg: await QRCode.toString(url, { type: "svg", errorCorrectionLevel: "M", margin: 2 }) });
+  });
+
+  app.post("/api/rooms/:id/remove", async (c) => {
+    const room = rooms.get(c.req.param("id"));
+    const name = str((await body(c)).name, 20);
+    if (!room || !name || !room.members.includes(name)) return c.json({ error: "参加者が見つかりません" }, 404);
+    await rooms.remove(room, name);
+    await sessions.leave(room.id, name);
+    return c.json({ ok: true });
   });
 
   app.all("/api/*", (c) => c.json({ error: "見つかりません" }, 404));
