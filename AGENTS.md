@@ -21,7 +21,7 @@ npm run typecheck && npm test
 
 - 2 つの画面はポートもアプリも分ける（`src/public-app.ts`・`src/admin-app.ts`）。ルームを作る操作を一般側に置かない。
 - 画面は React と `@nuage/ui` で書く（`web/`）。一般と admin は別々にビルドし、`dist/room`・`dist/admin` に分ける。
-- 部品は `web/src/ui/` を通して使う。ここは `@nuage/ui` に明暗の配色（`theme.css`）と会話の部品（`Chat.tsx`）を足す層で、いずれ `@nuage/ui` 本体へ移す。このアプリに固有のことは書かない。
+- 配色と会話の部品は `@nuage/ui` のものを使う（配色は `<html data-nuage-theme="green">`）。足りない部品は `@nuage/ui` に足す。
 - ゲストは、ホストが出した QR コード（一時トークン）と合言葉の両方で入る。トークンは 24 時間で切れ、使えるうちは同じ QR コードを見せる。期限切れ・再発行・合言葉の 10 回間違いで使えなくなる。
 - 参加者のログインは HttpOnly の Cookie で保つ。期限は開くたびに 400 日先へ延ばすので、使い続ける限り切れない。localStorage は iPhone の Safari が 7 日使わないと消すので使わない。
 - ホストの合言葉は、最初に admin 画面を開いた人が決める。

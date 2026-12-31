@@ -3,7 +3,8 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import { createRoot } from "react-dom/client";
 import { api, message } from "./api";
 import { Failed } from "./Entry";
-import { Alert, AppShell, BackButton, Button, ListItem, ListSection, LoadingState, Page, TextField, ToastProvider, useToast } from "./ui";
+import { Alert, AppShell, BackButton, Button, ListItem, ListSection, LoadingState, Page, TextField, ToastProvider, useToast } from "@nuage/ui";
+import "@nuage/ui/styles.css";
 import "./style.css";
 
 type Room = { id: string; name: string; passphrase: string; members: string[] };

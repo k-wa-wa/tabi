@@ -17,8 +17,6 @@
 .work { display: flex; align-items: center; gap: var(--space-3); }
 .md + .work { margin-top: var(--space-2); }
 .busy { padding: var(--space-3) var(--space-4); background: var(--accent-subtle); font-size: var(--text-sm); }
-.tab-new { position: relative; display: inline-flex; }
-.tab-new::after { content: ""; position: absolute; top: -2px; right: -8px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--warn); }
 
 .composer { display: flex; align-items: flex-end; gap: var(--space-1); }
 .composer .nui-field { flex: 1; min-width: 0; }
@@ -50,3 +48,7 @@
 .entry .nui-list-section { padding: 0; margin: 0; }
 .again { margin-top: var(--space-2); }
 .reason { font-size: var(--text-xs); overflow-wrap: anywhere; }
+body { line-break: strict; }
+.nui-button[data-block="true"] { height: 48px; }
+.nui-field-label { white-space: normal; }
+.nui-empty { border: 0; }
