@@ -247,7 +247,7 @@ function Guide({ id, state, page, onAsk }: { id: string; state: State; page: obj
   return (
     <Page {...(page as PageProps)}>
       {busy && <p className="work busy"><Spinner size={16} />AI が処理しています</p>}
-      {main ? <div className="guide"><Markdown body={main.body} /></div> : (
+      {main ? <div className="guide"><Markdown body={main.body} schedule /></div> : (
         <EmptyState>
           <p className="empty-title">しおりはまだありません</p>
           {state.items.length ? <Button variant="primary" loading={sending} disabled={busy} onClick={plan}>旅程を作ってもらう</Button>
